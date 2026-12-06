@@ -365,6 +365,13 @@ export default function DataTable<T = any>({
   const headPad = dense ? "px-3 py-2" : "px-4 py-3";
   const checkPad = dense ? "px-2 py-1.5" : "px-2 py-3";
   const grid = bordered ? " border-b border-r border-gray-200 last:border-r-0" : "";
+  // Dense rows centre everything vertically (avatars, two-line cells, checkboxes line up).
+  const vAlign = dense ? "align-middle" : "align-top";
+  // Checkbox column: fixed width, box centred, whole cell clickable.
+  const checkCell = "w-10 min-w-[2.5rem] px-0 text-center";
+  // Checkbox column stays pinned on the left while the table scrolls sideways.
+  const STICKY_LEFT = "sticky left-0 shadow-[inset_-1px_0_0_#e5e7eb,6px_0_8px_-6px_rgba(0,0,0,0.18)]";
+  const checkLabel = "flex h-full min-h-[1.75rem] w-full cursor-pointer items-center justify-center";
   const STICKY_SHADOW =
     "sticky right-0 shadow-[inset_1px_0_0_#e5e7eb,-6px_0_8px_-6px_rgba(0,0,0,0.18)]";
 
@@ -420,7 +427,7 @@ export default function DataTable<T = any>({
 
             {/* ================= DATE RANGE ================= */}
             <div className={compact
-              ? `relative min-w-0 flex-1 sm:flex-none${showDateRange ? "" : " hidden"}`
+              ? `relative order-1 min-w-0 flex-1 sm:order-none sm:flex-none${showDateRange ? "" : " hidden"}`
               : "relative w-full sm:w-auto"}>
               {showDateRange && (
                 <div>
@@ -517,7 +524,7 @@ export default function DataTable<T = any>({
 
             {/* ================= SEARCH ================= */}
             {showSearchBox && (
-              <div className={compact ? "relative min-w-[8rem] flex-1 sm:flex-none sm:w-44" : "relative w-full sm:w-56"}>
+              <div className={compact ? "relative order-3 min-w-[8rem] basis-full sm:order-none sm:basis-auto sm:flex-none sm:w-44" : "relative w-full sm:w-56"}>
                 <input
                   role="searchbox"
                   aria-label="Search"
@@ -536,7 +543,7 @@ export default function DataTable<T = any>({
 
             {/* ================= ACTION BUTTONS (compact) ================= */}
             {compact && (showDownloadBtn || showFilterBtn || showAddBtn || onRefresh) && (
-              <div className="flex shrink-0 gap-2">
+              <div className="order-2 flex shrink-0 gap-2 sm:order-none">
                 {showDownloadBtn && (
                   <button
                     onClick={onDownloadClick}
@@ -648,8 +655,8 @@ export default function DataTable<T = any>({
               <thead className="bg-gray-50 sticky top-0 z-10">
                 <tr>
                   {selectable && (
-                    <th className={`w-10 ${headPad.replace("px-3", "px-2").replace("px-4", "px-2")} text-left${grid}`}>
-                      <label className="inline-flex items-center justify-center p-1.5 -m-1.5 cursor-pointer">
+                    <th className={`${checkCell} ${STICKY_LEFT} z-20 bg-gray-50 ${headPad.replace(/px-\d+/, "px-0")} align-middle${grid}${rowAccentColor ? " border-l-4 border-l-transparent" : ""}`}>
+                      <label className={checkLabel}>
                         <input
                           type="checkbox"
                           aria-label="Select all rows on this page"
@@ -701,8 +708,8 @@ export default function DataTable<T = any>({
                       [...Array(Math.min(pageSize, 25))].map((_, i) => (
                         <tr key={i} className="animate-pulse">
                           {selectable && (
-                            <td className={`w-10 ${checkPad}${grid}${rowAccentColor ? " border-l-4 border-l-gray-200" : ""}`}>
-                              <div className="h-4 w-4 rounded bg-gray-200" />
+                            <td className={`${checkCell} ${STICKY_LEFT} z-[5] bg-white ${checkPad.replace(/px-\d+/, "px-0")} align-middle${grid}${rowAccentColor ? " border-l-4 border-l-gray-200" : ""}`}>
+                              <div className="mx-auto h-4 w-4 rounded bg-gray-200" />
                             </td>
                           )}
                           {columns.map((col, colIdx) => {
@@ -768,7 +775,7 @@ export default function DataTable<T = any>({
                       onClick={() => onRowClick?.(row)}
                       className={[
                         "transition-colors hover:bg-gray-200",
-                        stickyLastColumn ? "group" : "",
+                        stickyLastColumn || selectable ? "group" : "",
                         onRowClick ? "cursor-pointer" : "",
                         rowBg,
                         isSelected ? "!bg-indigo-50" : "",
@@ -777,10 +784,10 @@ export default function DataTable<T = any>({
                     >
                       {selectable && (
                         <td
-                          className={`w-10 ${checkPad} align-top cursor-default ${rowAccent}${grid}`}
+                          className={`${checkCell} ${STICKY_LEFT} z-[5] ${isSelected ? "!bg-indigo-50" : `${rowBg || "bg-white"} group-hover:bg-gray-200`} ${checkPad.replace(/px-\d+/, "px-0")} ${vAlign} ${rowAccent}${grid}`}
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <label className="inline-flex items-center justify-center p-1.5 -m-1.5 cursor-pointer">
+                          <label className={checkLabel}>
                             <input
                               type="checkbox"
                               aria-label="Select row"
@@ -794,7 +801,7 @@ export default function DataTable<T = any>({
                       {columns.map((col, colIdx) => (
                         <td
                           key={col.key}
-                          className={`${cellPad} text-sm align-top${grid}${!selectable && colIdx === 0 && rowAccent ? ` ${rowAccent}` : ""}${stickyLastColumn && colIdx === lastColIdx
+                          className={`${cellPad} text-sm ${vAlign}${grid}${!selectable && colIdx === 0 && rowAccent ? ` ${rowAccent}` : ""}${stickyLastColumn && colIdx === lastColIdx
                             ? ` ${STICKY_SHADOW} z-[5] ${isSelected ? "!bg-indigo-50" : `${rowBg || "bg-white"} group-hover:bg-gray-200`}`
                             : ""}`}
                         >

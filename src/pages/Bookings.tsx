@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import UserAvatar, { AgentStack } from "../components/UserAvatar";
+import RowActionsMenu, { type RowAction } from "../components/RowActionsMenu";
 import BookingHistoryItem from "../components/BookingHistoryItem";
 import { historyDayLabel } from "../utils/bookingHistory";
 import BookingPaymentItem from "../components/BookingPaymentItem";
@@ -239,17 +241,17 @@ const BookingsPage: React.FC = () => {
       ),
     },
     {
-      key: "created_by_str",
-      label: "Created by",
+      key: "team",
+      label: "Agents",
       render: (row: any) => {
-        if (!row.created_by_str) return "—";
+        // Everyone on the booking: purple ring = created it, green dot = handling now.
+        if (Array.isArray(row.team) && row.team.length > 0) {
+          return <AgentStack people={row.team} />;
+        }
+        // Fallback for an older API without `team`: creator only.
+        if (!row.created_by_str) return <span className="text-gray-400">—</span>;
         const { name, role } = splitNameRole(row.created_by_str);
-        return (
-          <div className="flex max-w-[12rem] items-baseline gap-1 whitespace-nowrap" title={row.created_by_str}>
-            <span className="truncate">{name}</span>
-            {role && <span className="shrink-0 text-xs text-gray-500">· {role}</span>}
-          </div>
-        );
+        return <UserAvatar name={name} role={role} isCreator />;
       },
     },
     {
@@ -272,9 +274,9 @@ const BookingsPage: React.FC = () => {
         if (!row.user_str) return "—";
         const { name, mobile } = splitNameMobile(row.user_str);
         return (
-          <div className="flex max-w-[15rem] items-baseline gap-1 whitespace-nowrap" title={row.user_str}>
-            <span className="truncate">{name}</span>
-            {mobile && <span className="shrink-0 text-xs text-gray-500 tabular-nums">{mobile}</span>}
+          <div className="max-w-[11rem] leading-tight" title={row.user_str}>
+            <div className="truncate">{name}</div>
+            {mobile && <div className="truncate text-xs text-gray-500 tabular-nums">{mobile}</div>}
           </div>
         );
       },
@@ -380,16 +382,17 @@ const BookingsPage: React.FC = () => {
         );
       },
     },
-    {
-      key: "initial_amount",
-      label: "Initial Amt",
-      sort_allowed: true,
-      render: (row: any) => (
-        <div className="whitespace-nowrap tabular-nums text-gray-600" title="Initial amount">
-          {formatAmount(row.initial_amount)}
-        </div>
-      ),
-    },
+    // Initial Amount column hidden (2026-12-06). Uncomment to show it again.
+    // {
+    //   key: "initial_amount",
+    //   label: "Initial Amt",
+    //   sort_allowed: true,
+    //   render: (row: any) => (
+    //     <div className="whitespace-nowrap tabular-nums text-gray-600" title="Initial amount">
+    //       {formatAmount(row.initial_amount)}
+    //     </div>
+    //   ),
+    // },
     {
       key: "final_amount",
       label: "Amount",
@@ -427,73 +430,55 @@ const BookingsPage: React.FC = () => {
     {
       key: "actions",
       label: "Actions",
-      render: (row: any) => (
-        <div className="flex items-center gap-0.5">
-          <button
-            className={`p-1.5 rounded-md ${allowed_edit(row.status) ? "hover:bg-green-50 cursor-pointer" : "opacity-40 cursor-not-allowed"
-              }`} title="Call" aria-label="Call"
-            disabled={!allowed_edit(row.status)}
-            onClick={(e) => {
-              e.stopPropagation();
-              setDrawerData({ open: true, id: row.id })
-            }}
-          >
-            <PhoneOutgoing className={`w-4 h-4 ${allowed_edit(row.status) ? "text-green-600" : "text-gray-400"}`} />
-          </button>
-          <button
-            className={`p-1.5 rounded-md ${allowed_edit(row.status) ? "hover:bg-blue-50 cursor-pointer" : "opacity-40 cursor-not-allowed"
-              }`} title="Edit" aria-label="Edit"
-            disabled={!allowed_edit(row.status)}
-            onClick={(e) => {
-              e.stopPropagation();
-              setDrawerEdit({ open: true, id: row.id, row })
-            }}
-          >
-            <Pencil className={`w-4 h-4 ${allowed_edit(row.status) ? "text-blue-600" : "text-gray-400"}`} />
-          </button>
-
-          {/* History Drawer */}
-          <button
-            className="p-1.5 hover:bg-amber-50 rounded-md"
-            title="History" aria-label="History"
-            onClick={(e) => {
-              e.stopPropagation();
-              setDrawerHistory({ open: true, id: row.id })
-            }}
-          >
-            <History className="w-4 h-4 text-amber-600" />
-          </button>
-
-          {/* Payments Drawer */}
-          <button
-            className={`p-1.5 rounded-md ${(row.payment_count ?? 0) > 0 ? "hover:bg-emerald-50 cursor-pointer" : "opacity-40 cursor-not-allowed"
-              }`}
-            title={(row.payment_count ?? 0) > 0 ? "Payments" : "No payments available"}
-            disabled={!((row.payment_count ?? 0) > 0)}
-            onClick={(e) => {
-              e.stopPropagation();
-              (row.payment_count ?? 0) > 0 && setDrawerPayments({ open: true, id: row.id })
-            }}
-          >
-            <IndianRupee className={`w-4 h-4 ${(row.payment_count ?? 0) > 0 ? "text-emerald-600" : "text-gray-400"}`} />
-          </button>
-
-          {/* Documents Drawer */}
-          <button
-            className={`p-1.5 rounded-md ${(row.document_count ?? 0) > 0 ? "hover:bg-violet-50 cursor-pointer" : "opacity-40 cursor-not-allowed"
-              }`}
-            title={(row.document_count ?? 0) > 0 ? "Documents" : "No documents available"}
-            disabled={!((row.document_count ?? 0) > 0)}
-            onClick={(e) => {
-              e.stopPropagation();
-              (row.document_count ?? 0) > 0 && setDrawerDocuments({ open: true, id: row.id })
-            }}
-          >
-            <FileText className={`w-4 h-4 ${(row.document_count ?? 0) > 0 ? "text-violet-600" : "text-gray-400"}`} />
-          </button>
-
-        </div>
-      ),
+      render: (row: any) => {
+        const canEdit = allowed_edit(row.status);
+        const hasPayments = (row.payment_count ?? 0) > 0;
+        const hasDocs = (row.document_count ?? 0) > 0;
+        const actions: RowAction[] = [
+          { key: "call", label: "Call", icon: PhoneOutgoing, color: "text-green-600", disabled: !canEdit,
+            disabledHint: "Not available", onClick: () => setDrawerData({ open: true, id: row.id }) },
+          { key: "edit", label: "Edit", icon: Pencil, color: "text-blue-600", disabled: !canEdit,
+            disabledHint: "Not available", onClick: () => setDrawerEdit({ open: true, id: row.id, row }) },
+          { key: "history", label: "History", icon: History, color: "text-amber-600",
+            onClick: () => setDrawerHistory({ open: true, id: row.id }) },
+          { key: "payments", label: "Payments", icon: IndianRupee, color: "text-emerald-600", disabled: !hasPayments,
+            disabledHint: "None yet", onClick: () => setDrawerPayments({ open: true, id: row.id }) },
+          { key: "documents", label: "Documents", icon: FileText, color: "text-violet-600", disabled: !hasDocs,
+            disabledHint: "None yet", onClick: () => setDrawerDocuments({ open: true, id: row.id }) },
+        ];
+        const hoverBg: Record<string, string> = {
+          call: "hover:bg-green-50", edit: "hover:bg-blue-50", history: "hover:bg-amber-50",
+          payments: "hover:bg-emerald-50", documents: "hover:bg-violet-50",
+        };
+        return (
+          <>
+            {/* Tablet / desktop: icon row */}
+            <div className="hidden items-center gap-0.5 sm:flex">
+              {actions.map((a) => {
+                const Icon = a.icon;
+                return (
+                  <button
+                    key={a.key}
+                    type="button"
+                    title={a.disabled ? `${a.label}: ${a.disabledHint}` : a.label}
+                    aria-label={a.label}
+                    disabled={a.disabled}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!a.disabled) a.onClick();
+                    }}
+                    className={`rounded-md p-1.5 ${a.disabled ? "cursor-not-allowed opacity-40" : `cursor-pointer ${hoverBg[a.key]}`}`}
+                  >
+                    <Icon className={`h-4 w-4 ${a.disabled ? "text-gray-400" : a.color}`} />
+                  </button>
+                );
+              })}
+            </div>
+            {/* Phone: one "⋯" button with a labelled menu */}
+            <RowActionsMenu actions={actions} className="sm:hidden" />
+          </>
+        );
+      },
     },
   ];
 
@@ -706,6 +691,7 @@ const BookingsPage: React.FC = () => {
       <BookingEditDrawer
         open={drawerEdit.open}
         agentList={drawerEdit.row?.view_stack}
+        team={drawerEdit.row?.team}
         refId={drawerEdit.row?.ref_id}
         onClose={() => setDrawerEdit({ open: false, id: null, row: null })}
         bookingId={drawerEdit.id}

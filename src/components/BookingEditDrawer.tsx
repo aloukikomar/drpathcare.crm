@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { User2, X } from "lucide-react";
 import { customerApi } from "../api/axios";
+import UserAvatar, { type AgentStackPerson } from "./UserAvatar";
 import { useNavigate } from "react-router-dom";
 
 
@@ -13,6 +14,8 @@ interface BookingEditDrawerProps {
     currentStatus?: string;
     onSuccess?: () => void;
     agentList?: any[];
+    /** Everyone on the booking with creator/current markers (API `team`); preferred over agentList. */
+    team?: AgentStackPerson[] | null;
 }
 
 const ACTIONS = [
@@ -32,6 +35,7 @@ export default function BookingEditDrawer({
     currentStatus,
     onSuccess,
     agentList,
+    team,
 }: BookingEditDrawerProps) {
     const [actionType, setActionType] = useState("");
     const [remarks, setRemarks] = useState("");
@@ -669,51 +673,68 @@ export default function BookingEditDrawer({
 
                     {error && <p className="text-red-600 text-sm mt-2">{error}</p>}
                 </div>
-                {/* Agent tags*/}
-                <div className="p-3 bg-white flex justify-top gap-2">
-                    Assigned Agents
-                </div>
-                <div className="p-2 border-t bg-white flex justify-top gap-2 overflow-x-auto">
-
-                    <div className="p-1 bg-white flex justify-end gap-2 min-w-max">
-                        {agentList?.map((item) => (
-                            <div
-                                className="
-                            flex items-center gap-2 
-                            bg-primary/10 border border-primary/30 
-                            px-3 py-1.5 rounded-full 
-                            text-sm shadow-sm
-                          "
-                            >
-                                {/* Avatar */}
-                                {/* <div
-                            className="
-                              w-6 h-6 rounded-full 
-                              bg-primary/20 text-primary 
-                              flex items-center justify-center 
-                              text-xs font-bold
-                            "
-                          >
-                            <User2 />
-                          </div> */}
-
-                                {/* Name */}
-                                <span className="font-medium text-gray-800">
-                                    {item}
+                {/* AGENTS ON THIS BOOKING */}
+                {(() => {
+                    // Prefer `team` (has creator / current markers); fall back to "Name - Role" strings.
+                    const people: AgentStackPerson[] =
+                        team && team.length > 0
+                            ? [...team].sort((a, b) => {
+                                const rank = (p: AgentStackPerson) => (p.is_creator ? 0 : p.is_current ? 1 : 2);
+                                return rank(a) - rank(b);
+                            })
+                            : (agentList || []).map((s: string, i: number) => {
+                                const k = (s || "").lastIndexOf(" - ");
+                                return { id: i, name: k > 0 ? s.slice(0, k) : s, role: k > 0 ? s.slice(k + 3) : "" };
+                            });
+                    if (people.length === 0) return null;
+                    return (
+                        <div className="border-t bg-white px-4 py-3">
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                                    Agents on this booking
                                 </span>
-
-                                {/* Remove
-                          <button
-                            onClick={onRemove}
-                            className="text-gray-500 hover:text-red-600 transition-colors"
-                          >
-                            <X className="w-4 h-4" />
-                          </button> */}
+                                {team && team.length > 0 && (
+                                    <span className="flex items-center gap-2 text-[11px] text-gray-500">
+                                        <span className="inline-flex items-center gap-1">
+                                            <span className="h-2.5 w-2.5 rounded-full border-2 border-[#635bff]" /> Created
+                                        </span>
+                                        <span className="inline-flex items-center gap-1">
+                                            <span className="h-2.5 w-2.5 rounded-full bg-green-500" /> Handling now
+                                        </span>
+                                    </span>
+                                )}
                             </div>
-                        ))}
-                    </div>
-
-                </div>
+                            <ul className="max-h-48 space-y-1 overflow-y-auto">
+                                {people.map((p) => (
+                                    <li key={p.id} className="flex items-center gap-2.5 rounded-md px-1.5 py-1 hover:bg-gray-50">
+                                        <UserAvatar
+                                            name={p.name}
+                                            role={p.role}
+                                            mobile={p.mobile}
+                                            isCreator={p.is_creator}
+                                            isCurrent={p.is_current}
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                            <div className="truncate text-sm font-medium text-gray-900">{p.name || "Unknown"}</div>
+                                            <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-gray-500">
+                                                {p.role && <span>{p.role === "User" ? "Customer" : p.role}</span>}
+                                                {p.mobile && <span className="tabular-nums">· {p.mobile}</span>}
+                                            </div>
+                                        </div>
+                                        <div className="flex shrink-0 flex-col items-end gap-0.5">
+                                            {p.is_creator && (
+                                                <span className="rounded bg-[#635bff]/10 px-1.5 py-px text-[10px] font-medium text-[#635bff]">Created</span>
+                                            )}
+                                            {p.is_current && (
+                                                <span className="rounded bg-green-50 px-1.5 py-px text-[10px] font-medium text-green-700">Handling now</span>
+                                            )}
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    );
+                })()}
 
                 {/* FOOTER */}
                 <div className="p-3 border-t bg-white flex justify-end gap-2">

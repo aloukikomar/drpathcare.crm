@@ -534,6 +534,7 @@ const BookingEdit: React.FC = () => {
             <BookingEditDrawer
                 open={drawerEdit.open}
                 agentList={drawerEdit.row?.view_stack}
+                team={drawerEdit.row?.team}
                 refId={drawerEdit.row?.ref_id}
                 onClose={() => setDrawerEdit({ open: false, id: null, row: null })}
                 bookingId={drawerEdit.id}
