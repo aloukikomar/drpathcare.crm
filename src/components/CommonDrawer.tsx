@@ -19,6 +19,10 @@ interface CommonDrawerProps {
   renderItem: (item: any, refreshList: () => void) => React.ReactNode;
 
   topContent?: React.ReactNode;
+  /** "cards" (default): each item in a bordered card. "timeline": items joined by a vertical line, no cards. */
+  variant?: "cards" | "timeline";
+  /** Timeline only: label for the item's group (e.g. its day); a heading is shown when it changes. */
+  groupLabel?: (item: any) => string | null | undefined;
 }
 
 const CommonDrawer: React.FC<CommonDrawerProps> = ({
@@ -32,6 +36,8 @@ const CommonDrawer: React.FC<CommonDrawerProps> = ({
   onSelect,
   renderItem,
   topContent,
+  variant = "cards",
+  groupLabel,
 }) => {
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<any[]>([]);
@@ -120,8 +126,37 @@ const CommonDrawer: React.FC<CommonDrawerProps> = ({
             </div>
           )}
 
+          {!loading && items.length > 0 && variant === "timeline" && (
+            <ol className="relative">
+              {/* the vertical line runs behind the item icons (icons sit at left-0, 32px wide) */}
+              <span aria-hidden className="absolute left-4 top-2 bottom-2 w-px -translate-x-1/2 bg-gray-200" />
+              {items.map((item, index) => {
+                const label = groupLabel?.(item) || null;
+                const prev = index > 0 ? groupLabel?.(items[index - 1]) || null : null;
+                return (
+                  <li key={item.id || index} className="relative pb-5 last:pb-0">
+                    {label && label !== prev && (
+                      <div className="relative z-10 mb-3">
+                        <span className="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-gray-600 ring-4 ring-white">
+                          {label}
+                        </span>
+                      </div>
+                    )}
+                    <div
+                      className={onSelect ? "cursor-pointer" : undefined}
+                      onClick={() => onSelect?.(item)}
+                    >
+                      {renderItem(item, refreshList)}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+
           {!loading &&
             items.length > 0 &&
+            variant !== "timeline" &&
             items.map((item, index) => (
               <div
                 key={item.id || index}

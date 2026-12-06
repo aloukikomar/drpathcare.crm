@@ -13,6 +13,8 @@ interface StaffSelectProps {
   value: number | null;
   onChange: (option: StaffSelectOption) => void;
   className?: string;
+  /** Opt-in: 36px-tall trigger to match compact toolbars. */
+  compact?: boolean;
 }
 
 /**
@@ -24,6 +26,7 @@ const StaffSelect: React.FC<StaffSelectProps> = ({
   value,
   onChange,
   className = "",
+  compact = false,
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -90,7 +93,7 @@ const StaffSelect: React.FC<StaffSelectProps> = ({
       <button
         type="button"
         onClick={() => (open ? setOpen(false) : openMenu())}
-        className="w-full px-3 py-2 border rounded-md text-sm bg-white flex items-center gap-2 text-left"
+        className={`w-full px-3 ${compact ? "h-9" : "py-2"} border rounded-md text-sm bg-white flex items-center gap-2 text-left`}
       >
         <Users className="w-4 h-4 shrink-0 text-gray-500" />
         <span className="flex-1 truncate">

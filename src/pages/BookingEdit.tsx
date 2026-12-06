@@ -1,5 +1,9 @@
 // src/pages/BookingEdit.tsx
 import React, { useEffect, useMemo, useState } from "react";
+import BookingHistoryItem from "../components/BookingHistoryItem";
+import { historyDayLabel } from "../utils/bookingHistory";
+import BookingPaymentItem from "../components/BookingPaymentItem";
+import BookingDocumentItem from "../components/BookingDocumentItem";
 import { useParams, useNavigate } from "react-router-dom";
 
 import Header from "../components/Header";
@@ -14,7 +18,7 @@ import ChangesDrawer from "../components/booking-create/ChangesDrawer";
 
 import { customerApi } from "../api/axios";
 import type { ItemRow } from "./BookingCreate"; // Reuse interface
-import { Home, TestTube2, ClipboardCheck, FileText, IndianRupee, Pencil, PhoneOutgoing, History, DownloadIcon, LinkIcon, RefreshCwIcon } from "lucide-react";
+import { Home, TestTube2, ClipboardCheck, FileText, IndianRupee, Pencil, PhoneOutgoing, History } from "lucide-react";
 import FormDrawer from "../components/FormDrawer";
 import CommonDrawer from "../components/CommonDrawer";
 import BookingEditDrawer from "../components/BookingEditDrawer";
@@ -552,100 +556,18 @@ const BookingEdit: React.FC = () => {
 
                 /** ⭐ Fully Upgraded Payment Card (Old CRM Style) */
                 renderItem={(p: any, refreshList: () => void) => (
-                    <div className="space-y-3">
-
-                        {/* HEADER — Amount + Update Button */}
-                        <div className="flex items-center justify-between">
-                            <div className="text-lg font-semibold text-gray-900">
-                                ₹{p.amount}
-                            </div>
-
-                            {/* UPDATE PAYMENT STATUS */}
-                            <button
-                                onClick={async (e) => {
-                                    e.stopPropagation();
-                                    try {
-                                        await customerApi.post(
-                                            `/payments/booking/${drawerPayments.id}/refresh-latest/`
-                                        );
-                                        refreshList();
-                                    } catch (err) {
-                                        console.error("Failed to update payment", err);
-                                    }
-                                }}
-                                title="Refresh Payment Status"
-                                className="p-1.5 rounded border border-blue-600 text-blue-600 hover:bg-blue-50"
-                            >
-                                <RefreshCwIcon className="w-4 h-4" />
-                            </button>
-                        </div>
-
-                        {/* STATUS + METHOD */}
-                        <div className="flex flex-wrap gap-2 items-center text-sm">
-
-                            {/* STATUS BADGE */}
-                            <span
-                                className={`px-2 py-0.5 rounded-full text-xs font-medium 
-          ${p.status === "paid"
-                                        ? "bg-green-100 text-green-700"
-                                        : p.status === "failed"
-                                            ? "bg-red-100 text-red-700"
-                                            : "bg-gray-100 text-gray-700"
-                                    }
-        `}
-                            >
-                                {p.status.toUpperCase()}
-                            </span>
-
-                            {/* METHOD */}
-                            <span className="text-gray-600 text-sm">
-                                {p.method}
-                            </span>
-                        </div>
-
-                        {/* CREATED AT */}
-                        <div className="text-xs text-gray-500">
-                            {new Date(p.created_at).toLocaleString("en-IN", {
-                                day: "2-digit",
-                                month: "short",
-                                year: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                            })}
-                        </div>
-
-                        {/* PAYMENT LINK */}
-                        {p.payment_link && (
-                            <div>
-                                <a
-                                    href={p.payment_link}
-                                    target="_blank"
-                                    className="border px-3 py-1.5 rounded text-sm flex items-center gap-2 hover:bg-gray-50"
-                                    onClick={(e) => e.stopPropagation()}
-                                >
-                                    <LinkIcon className="w-4 h-4 text-gray-600" />
-                                    Payment Link
-                                </a>
-                            </div>
-                        )}
-
-                        {/* FILE DOWNLOAD */}
-                        {p.file_url && (
-                            <div>
-                                <button
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        window.open(p.file_url, "_blank");
-                                    }}
-                                    className="border px-3 py-1.5 rounded text-sm flex items-center gap-2 hover:bg-gray-50"
-                                >
-                                    <DownloadIcon className="w-4 h-4 text-gray-600" />
-                                    Download Receipt
-                                </button>
-                            </div>
-                        )}
-                    </div>
-                )}
+          <BookingPaymentItem
+            payment={p}
+            onRefresh={async () => {
+              try {
+                await customerApi.post(`/payments/booking/${drawerPayments.id}/refresh-latest/`);
+              } catch (err) {
+                console.error("Failed to update payment", err);
+              }
+              refreshList();
+            }}
+          />
+        )}
 
             />
 
@@ -662,57 +584,7 @@ const BookingEdit: React.FC = () => {
                 heading="Documents"
                 noDataMsg="No documents uploaded"
                 noDataSubMsg="Upload related files such as reports or receipts"
-                renderItem={(doc: any) => (
-                    <div
-                        key={doc.id}
-                        className=""
-                    >
-                        {/* HEADER ROW */}
-                        <div className="flex items-start justify-between">
-                            <div className="font-semibold text-gray-900 text-base">
-                                {doc.name}
-                            </div>
-
-                            {/* Chip */}
-                            <span className="px-2 py-1 text-xs rounded-full border border-primary text-primary uppercase">
-                                {doc.doc_type?.replace(/_/g, " ") || "OTHER"}
-                            </span>
-                        </div>
-
-                        {/* DESCRIPTION */}
-                        {doc.description && (
-                            <div className="text-sm text-gray-600 mt-1">
-                                {doc.description}
-                            </div>
-                        )}
-
-                        {/* META INFO */}
-                        <div className="flex items-center gap-2 text-xs text-gray-500 mt-2">
-                            <span>Uploaded by {doc.uploaded_by_name || "Unknown"}</span>
-                            <span>•</span>
-                            <span>
-                                {new Date(doc.created_at).toLocaleString("en-IN", {
-                                    day: "2-digit",
-                                    month: "short",
-                                    year: "numeric",
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                })}
-                            </span>
-                        </div>
-
-                        {/* DOWNLOAD BUTTON */}
-                        <div className="mt-3">
-                            <button
-                                onClick={() => window.open(doc.file_url, "_blank")}
-                                className="border px-3 py-1.5 rounded text-sm flex items-center gap-2 hover:bg-gray-50"
-                            >
-                                <DownloadIcon className="w-5 h-5 text-gray-600 hover:text-primary" />
-                                Download
-                            </button>
-                        </div>
-                    </div>
-                )}
+                renderItem={(doc: any) => <BookingDocumentItem doc={doc} />}
 
             />
 
@@ -728,50 +600,9 @@ const BookingEdit: React.FC = () => {
                 heading="Action History"
                 noDataMsg="No history"
                 noDataSubMsg="No actions logged for this booking"
-                renderItem={(h: any) => (
-                    <div >
-
-                        {/* ACTION BADGE */}
-                        <span
-                            className={`
-        inline-block px-2 py-0.5 rounded-full text-xs font-semibold
-        ${h.action === "create"
-                                    ? "bg-green-100 text-green-700"
-                                    : h.action === "update"
-                                        ? "bg-blue-100 text-blue-700"
-                                        : h.action === "cancel"
-                                            ? "bg-red-100 text-red-700"
-                                            : "bg-gray-100 text-gray-700"
-                                }
-      `}
-                        >
-                            {h.action.toUpperCase()}
-                        </span>
-
-                        {/* USER */}
-                        <div className="text-sm text-gray-900 font-medium">
-                            {h.user_str}
-                        </div>
-
-                        {/* NOTES */}
-                        {h.notes && (
-                            <div className="text-sm text-gray-600 whitespace-pre-line">
-                                {h.notes}
-                            </div>
-                        )}
-
-                        {/* TIMESTAMP */}
-                        <div className="text-xs text-gray-500">
-                            {new Date(h.created_at).toLocaleString("en-IN", {
-                                day: "2-digit",
-                                month: "short",
-                                year: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                            })}
-                        </div>
-                    </div>
-                )}
+                renderItem={(h: any) => <BookingHistoryItem entry={h} />}
+        variant="timeline"
+        groupLabel={historyDayLabel}
 
             />
         </div>

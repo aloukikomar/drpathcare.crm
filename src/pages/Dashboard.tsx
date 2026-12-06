@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Users,
@@ -11,7 +11,8 @@ import {
 import Header from "../components/Header";
 import Sidebar from "../components/Sidebar";
 import StatsWidget from "../components/StatsWidget";
-import StaffSelect, { type StaffSelectOption } from "../components/StaffSelect";
+import StaffFilterControls from "../components/StaffFilterControls";
+import { useStaffFilter } from "../hooks/useStaffFilter";
 import { customerApi } from "../api/axios";
 
 import { DateRangePicker } from "react-date-range";
@@ -85,58 +86,9 @@ const STATUS_COLORS: Record<string, string> = {
 /* ----------------------------------
    Types
 ---------------------------------- */
-type Scope = "self" | "team";
-
-type StaffOptionsState = {
-  canFilter: boolean;
-  isViewAll: boolean;
-  options: StaffSelectOption[]; // includes "All staff" first for view-all users
-};
-
 type PieRow = { status: string; count: number; amount: number };
 
 type DateRange = { startDate: Date; endDate: Date; key: string };
-
-const ALL_STAFF: StaffSelectOption = {
-  id: null,
-  name: "All staff",
-  has_team: false,
-};
-
-const parseStaffOptions = (res: any): {
-  state: StaffOptionsState;
-  defaultId: number | null;
-  defaultScope: Scope;
-} => {
-  const isViewAll = !!res?.is_view_all;
-  const canFilter = !!res?.can_filter;
-
-  const opts: StaffSelectOption[] = (Array.isArray(res?.options) ? res.options : [])
-    .filter((o: any) => o && o.id !== null && o.id !== undefined)
-    .map((o: any) => ({
-      id: toNum(o.id),
-      name: String(o.name ?? `Staff #${o.id}`),
-      role: o.role ? String(o.role) : undefined,
-      has_team: !!o.has_team,
-    }));
-
-  const options = isViewAll ? [ALL_STAFF, ...opts] : opts;
-
-  const rawDefault = res?.default?.staff_id;
-  let defaultId: number | null =
-    rawDefault === null || rawDefault === undefined || rawDefault === ""
-      ? null
-      : toNum(rawDefault);
-
-  // non view-all users must have a concrete person selected
-  if (!isViewAll && defaultId === null) {
-    defaultId = opts[0]?.id ?? null;
-  }
-
-  const defaultScope: Scope = res?.default?.scope === "team" ? "team" : "self";
-
-  return { state: { canFilter, isViewAll, options }, defaultId, defaultScope };
-};
 
 const Dashboard: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -158,45 +110,19 @@ const Dashboard: React.FC = () => {
   /* ----------------------------------
      Staff filter
   ---------------------------------- */
-  const [staffReady, setStaffReady] = useState(false);
-  const [staffOpts, setStaffOpts] = useState<StaffOptionsState | null>(null);
-  const [staffId, setStaffId] = useState<number | null>(null);
-  const [scope, setScope] = useState<Scope>("self");
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await customerApi.get("/crm/dashboard/staff-options/");
-        if (cancelled) return;
-        const { state, defaultId, defaultScope } = parseStaffOptions(res);
-        setStaffOpts(state);
-        setStaffId(defaultId);
-        setScope(defaultScope);
-      } catch (e) {
-        // fall back: no filter, dashboard loads without staff params
-        console.error("Failed to load staff options", e);
-        if (!cancelled) setStaffOpts(null);
-      } finally {
-        if (!cancelled) setStaffReady(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const showStaffFilter = !!staffOpts?.canFilter && staffOpts.options.length > 0;
-  const selectedOption =
-    staffOpts?.options.find((o) => o.id === staffId) || null;
-  const selectedHasTeam = !!selectedOption?.has_team;
-  const showScopeToggle = showStaffFilter && staffId !== null && selectedHasTeam;
-
-  // params actually sent to the API (omitted for "All staff" / no filter)
-  const staffParams = useMemo((): Record<string, string | number> => {
-    if (!staffOpts || staffId === null) return {};
-    return { staff_id: staffId, scope: selectedHasTeam ? scope : "self" };
-  }, [staffOpts, staffId, selectedHasTeam, scope]);
+  const {
+    ready: staffReady,
+    staffOpts,
+    staffId,
+    scope,
+    setScope,
+    onStaffChange,
+    selectedOption,
+    selectedHasTeam,
+    showStaffFilter,
+    showScopeToggle,
+    staffParams,
+  } = useStaffFilter();
 
   /* ----------------------------------
      Load dashboard data
@@ -263,11 +189,6 @@ const Dashboard: React.FC = () => {
       }
     })();
   }, [staffReady, staffParams]);
-
-  const onStaffChange = (o: StaffSelectOption) => {
-    setStaffId(o.id);
-    setScope(o.has_team ? "team" : "self");
-  };
 
   /* ----------------------------------
      Labels
@@ -389,35 +310,15 @@ const Dashboard: React.FC = () => {
             <h2 className="text-2xl font-bold text-gray-900">Dashboard</h2>
 
             <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-end gap-2 w-full md:w-auto">
-              {/* STAFF FILTER */}
-              {showStaffFilter && staffOpts && (
-                <StaffSelect
-                  options={staffOpts.options}
-                  value={staffId}
-                  onChange={onStaffChange}
-                  className="w-full sm:w-60"
-                />
-              )}
-
-              {/* SCOPE TOGGLE */}
-              {showScopeToggle && (
-                <div className="inline-flex self-start sm:self-auto rounded-md border bg-white p-0.5 text-sm">
-                  {(["self", "team"] as Scope[]).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setScope(s)}
-                      className={`px-3 py-1.5 rounded ${
-                        scope === s
-                          ? "bg-[#635bff] text-white"
-                          : "text-gray-600 hover:bg-gray-50"
-                      }`}
-                    >
-                      {s === "self" ? "Self" : "Team"}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <StaffFilterControls
+                staffOpts={staffOpts}
+                staffId={staffId}
+                scope={scope}
+                showStaffFilter={showStaffFilter}
+                showScopeToggle={showScopeToggle}
+                onStaffChange={onStaffChange}
+                onScopeChange={setScope}
+              />
 
               {/* DATE PICKER */}
               <div className="relative">

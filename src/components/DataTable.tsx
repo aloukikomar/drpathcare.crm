@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Search, Calendar } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Search, Calendar, Download, SlidersHorizontal, Plus, RefreshCw } from "lucide-react";
 import { customerApi } from "../api/axios"; // adjust path to your axios file
 import { DateRangePicker } from "react-date-range";
 import { addDays } from "date-fns";
@@ -54,9 +54,42 @@ export type DataTableProps<T = any> = {
   onRefresh?: () => void;
   // ✅ NEW
   rowBgColor?: (row: T) => string | null;
+  /** Opt-in: Tailwind left-border colour class per row (e.g. "border-l-blue-400"), drawn as a 4px accent on the row's first cell. */
+  rowAccentColor?: (row: T) => string | null;
+  /** Opt-in: grid lines between all rows and columns (tabular look). */
+  bordered?: boolean;
+  /** Opt-in: tighter cell padding for shorter rows. */
+  dense?: boolean;
   initialSearch?: string;
   className?: string;
   emptyMessage?: string;
+
+  // ---- Opt-in extras (all default off; other pages are unaffected) ----
+  /** Pin the last column (e.g. actions) to the right while scrolling horizontally. */
+  stickyLastColumn?: boolean;
+  /** Show a checkbox column for selecting rows on the current page. */
+  selectable?: boolean;
+  /** Controlled selection (ids from getRowId). Omit for internal state. */
+  selectedIds?: Array<string | number>;
+  /** Fired on every selection change, incl. auto-clear on page/search/filter/date/order change or reload. */
+  onSelectionChange?: (ids: Array<string | number>, rows: T[]) => void;
+  /** Row id for selection (default: row.id). */
+  getRowId?: (row: T) => string | number;
+  /** Extra controls rendered at the start of the toolbar (e.g. staff filter). */
+  toolbarExtra?: React.ReactNode;
+  /** Content rendered between the toolbar and the table (e.g. a selection bar). */
+  aboveTable?: React.ReactNode;
+  /** When false, the table shows its loading state and does not fetch yet (default true). */
+  ready?: boolean;
+  /**
+   * Opt-in compact layout: title + toolbar share one row on wide screens, 36px-tall
+   * controls, icon-only Filter/Download/Refresh (with title/aria-label), slimmer pagination.
+   */
+  compact?: boolean;
+  /** Opt-in: Tailwind max-height classes for the scroll area (replaces the default 68vh). */
+  scrollAreaClassName?: string;
+  /** Opt-in: content rendered at the start of the pagination row (e.g. a selection bar). */
+  footerStart?: React.ReactNode;
 };
 
 // ---------- Component ----------
@@ -83,10 +116,24 @@ export default function DataTable<T = any>({
   onAddClick,
   onRowClick,
   rowBgColor,   // ✅ NEW
+  rowAccentColor,
+  bordered = false,
+  dense = false,
   onRefresh,
   initialSearch = "",
   className,
   emptyMessage = "No records found",
+  stickyLastColumn = false,
+  selectable = false,
+  selectedIds,
+  onSelectionChange,
+  getRowId,
+  toolbarExtra,
+  aboveTable,
+  ready = true,
+  compact = false,
+  scrollAreaClassName,
+  footerStart,
 }: DataTableProps<T>) {
   // table state
   const [page, setPage] = useState<number>(0); // 0-indexed UI
@@ -97,7 +144,7 @@ export default function DataTable<T = any>({
   const [orderingDir, setOrderingDir] = useState<"asc" | "desc">("asc");
   const [data, setData] = useState<T[]>([]);
   const [count, setCount] = useState<number>(0);
-  const [loading, setLoading] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(!ready);
   const [error, setError] = useState<string | null>(null);
 
   // const [dateFrom, setDateFrom] = useState<string>("");
@@ -119,6 +166,21 @@ export default function DataTable<T = any>({
   const [tempRange, setTempRange] = useState(range);
 
 
+  // ---------- Row selection (opt-in, current page only) ----------
+  const [internalSelected, setInternalSelected] = useState<Array<string | number>>([]);
+  const selected = selectedIds ?? internalSelected;
+  const rowIdOf = (row: T): string | number =>
+    getRowId ? getRowId(row) : (row as any)?.id;
+
+  const updateSelection = (ids: Array<string | number>, rows: T[]) => {
+    if (selectedIds === undefined) setInternalSelected(ids);
+    onSelectionChange?.(ids, rows);
+  };
+
+  // keep latest values for the auto-clear effect without re-running it
+  const selectionRef = useRef({ selected, updateSelection });
+  selectionRef.current = { selected, updateSelection };
+
   // debounce search
   useEffect(() => {
     const id = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
@@ -136,7 +198,17 @@ export default function DataTable<T = any>({
 
   // fetch
   useEffect(() => {
+    if (!ready) {
+      setLoading(true);
+      return;
+    }
+
     let cancelled = false;
+
+    // selection is per page/query: clear it whenever the query changes or reloads
+    if (selectable && selectionRef.current.selected.length > 0) {
+      selectionRef.current.updateSelection([], []);
+    }
 
     const fetchData = async () => {
       setLoading(true);
@@ -217,7 +289,7 @@ export default function DataTable<T = any>({
     };
     // Intentional dependencies: when extraParams shape changes, reload.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [normalizedApiUrl, page, pageSize, debouncedSearch, orderingParam, JSON.stringify(range), JSON.stringify(extraParams)]);
+  }, [ready, normalizedApiUrl, page, pageSize, debouncedSearch, orderingParam, JSON.stringify(range), JSON.stringify(extraParams)]);
 
   // handle column sort: use column.orderKey if provided else column.key
   const handleSort = (col: Column<T>) => {
@@ -266,6 +338,36 @@ export default function DataTable<T = any>({
     }
   };
 
+  // selection helpers
+  const selectedSet = new Set(selected.map(String));
+  const pageIds = data.map((r) => rowIdOf(r));
+  const selectedOnPage = pageIds.filter((id) => selectedSet.has(String(id))).length;
+  const allOnPageSelected = data.length > 0 && selectedOnPage === data.length;
+  const someOnPageSelected = selectedOnPage > 0 && !allOnPageSelected;
+
+  const toggleRow = (row: T) => {
+    const id = rowIdOf(row);
+    const next = selectedSet.has(String(id))
+      ? data.filter((r) => selectedSet.has(String(rowIdOf(r))) && String(rowIdOf(r)) !== String(id))
+      : data.filter((r) => selectedSet.has(String(rowIdOf(r))) || String(rowIdOf(r)) === String(id));
+    updateSelection(next.map(rowIdOf), next);
+  };
+
+  const toggleAllOnPage = () => {
+    if (allOnPageSelected) updateSelection([], []);
+    else updateSelection(data.map(rowIdOf), [...data]);
+  };
+
+  const totalCols = columns.length + (selectable ? 1 : 0);
+  const lastColIdx = columns.length - 1;
+  // Cell styling (opt-in bordered/dense; defaults keep the original look)
+  const cellPad = dense ? "px-3 py-1.5" : "px-4 py-3";
+  const headPad = dense ? "px-3 py-2" : "px-4 py-3";
+  const checkPad = dense ? "px-2 py-1.5" : "px-2 py-3";
+  const grid = bordered ? " border-b border-r border-gray-200 last:border-r-0" : "";
+  const STICKY_SHADOW =
+    "sticky right-0 shadow-[inset_1px_0_0_#e5e7eb,-6px_0_8px_-6px_rgba(0,0,0,0.18)]";
+
   const getHoverBg = (bg?: string | null) => {
     console.log("in")
     if (!bg) return "hover:bg-gray-50";
@@ -283,13 +385,24 @@ export default function DataTable<T = any>({
   return (
     <div className={className}>
       {/* Header */}
-      <div className="mb-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className={compact ? "mb-2" : "mb-4"}>
+        <div className={compact
+          ? "flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
+          : "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"}>
           {/* <div className="flex items-center gap-3">
             {header && <h3 className="text-lg font-semibold">{header}</h3>}
           </div> */}
 
-          {header && (
+          {header && compact && (
+            <h2
+              className="min-w-0 truncate text-lg font-semibold leading-tight text-gray-900"
+              title={subheader || undefined}
+            >
+              {header}
+            </h2>
+          )}
+
+          {header && !compact && (
             <div className="mb-6">
               <h2 className="text-2xl font-bold text-gray-900 mb-2">{header}</h2>
               {subheader &&
@@ -299,22 +412,31 @@ export default function DataTable<T = any>({
           )}
 
 
-          <div className="flex flex-col sm:flex-row w-full sm:w-auto gap-2 items-stretch sm:items-center sm:justify-end">
+          <div className={compact
+            ? "flex flex-wrap items-center gap-2 w-full min-w-0 lg:w-auto lg:flex-1 lg:justify-end"
+            : `flex flex-col sm:flex-row w-full sm:w-auto gap-2 items-stretch sm:items-center sm:justify-end${toolbarExtra ? " sm:flex-wrap" : ""}`}>
+
+            {toolbarExtra}
 
             {/* ================= DATE RANGE ================= */}
-            <div className="relative w-full sm:w-auto">
+            <div className={compact
+              ? `relative min-w-0 flex-1 sm:flex-none${showDateRange ? "" : " hidden"}`
+              : "relative w-full sm:w-auto"}>
               {showDateRange && (
                 <div>
                   <button
                     onClick={() => setShowCalendar((v) => !v)}
-                    className="
+                    title={compact ? `Date range: ${formatRangeLabel()}` : undefined}
+                    className={compact
+                      ? "w-full sm:w-auto h-9 px-3 border rounded-md text-sm flex items-center gap-2 bg-white hover:bg-gray-50 min-w-0"
+                      : `
                           w-full sm:w-auto
                           px-3 py-2
                           border rounded-md text-sm
                           flex items-center justify-between
                           gap-2 bg-white hover:bg-gray-50
                           min-w-0 sm:min-w-[210px]
-                        "
+                        `}
                   >
                     <div className="flex items-center gap-2 text-gray-700 truncate">
                       <Calendar className="w-4 h-4 text-gray-600 shrink-0" />
@@ -326,7 +448,7 @@ export default function DataTable<T = any>({
                     <>
                       {/* 🔹 MOBILE BACKDROP */}
                       <div
-                        className="fixed inset-0 bg-black/40 z-40 sm:hidden"
+                        className={`fixed inset-0 bg-black/40 z-40 ${compact ? "lg:hidden" : "sm:hidden"}`}
                         onClick={() => setShowCalendar(false)}
                       />
 
@@ -334,7 +456,10 @@ export default function DataTable<T = any>({
                       <div
                         className={`
                           fixed inset-x-2 bottom-2 z-50
-                          sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:inset-x-auto
+                          ${compact
+                            // compact toolbars wrap, so the button may sit mid-row below lg: use the bottom sheet until lg
+                            ? "max-h-[calc(100dvh-1rem)] overflow-auto lg:absolute lg:right-0 lg:top-full lg:mt-2 lg:inset-x-auto lg:bottom-auto lg:max-h-none lg:overflow-visible"
+                            : "sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:inset-x-auto"}
                           bg-white shadow-xl border rounded-lg ${!isMobile ? "" : "[&_.rdrDefinedRangesWrapper]:hidden"}
                         `}
                       >
@@ -392,7 +517,7 @@ export default function DataTable<T = any>({
 
             {/* ================= SEARCH ================= */}
             {showSearchBox && (
-              <div className="relative w-full sm:w-56">
+              <div className={compact ? "relative min-w-[8rem] flex-1 sm:flex-none sm:w-44" : "relative w-full sm:w-56"}>
                 <input
                   role="searchbox"
                   aria-label="Search"
@@ -403,13 +528,64 @@ export default function DataTable<T = any>({
                     setSearchTerm(e.target.value);
                     setPage(0);
                   }}
-                  className="pl-9 pr-3 py-2 rounded-md border border-gray-200 text-sm w-full"
+                  className={`pl-9 pr-3 ${compact ? "h-9" : "py-2"} rounded-md border border-gray-200 text-sm w-full`}
                 />
                 <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
               </div>
             )}
 
+            {/* ================= ACTION BUTTONS (compact) ================= */}
+            {compact && (showDownloadBtn || showFilterBtn || showAddBtn || onRefresh) && (
+              <div className="flex shrink-0 gap-2">
+                {showDownloadBtn && (
+                  <button
+                    onClick={onDownloadClick}
+                    title="Download"
+                    aria-label="Download"
+                    className="h-9 w-9 inline-flex items-center justify-center rounded-md border border-green-400 bg-white text-green-700 hover:bg-green-50"
+                  >
+                    <Download className="w-4 h-4" />
+                  </button>
+                )}
+                {showFilterBtn && (
+                  <button
+                    onClick={onFilterClick}
+                    title="Filter"
+                    aria-label="Filter"
+                    className="h-9 w-9 inline-flex items-center justify-center rounded-md border bg-white text-gray-700 hover:bg-gray-50"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </button>
+                )}
+                {onRefresh && (
+                  <button
+                    onClick={() => {
+                      setPage(0);
+                      onRefresh();
+                    }}
+                    title="Refresh"
+                    aria-label="Refresh"
+                    className="h-9 w-9 hidden sm:inline-flex items-center justify-center rounded-md border bg-white text-gray-700 hover:bg-gray-50"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                  </button>
+                )}
+                {showAddBtn && (
+                  <button
+                    onClick={onAddClick}
+                    title="Add"
+                    aria-label="Add"
+                    className="h-9 min-w-9 px-2.5 sm:px-3 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#635bff] text-white text-sm hover:opacity-90"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span className="hidden sm:inline">Add</span>
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* ================= ACTION BUTTONS ================= */}
+            {!compact && (
             <div className="flex gap-2 w-full sm:w-auto">
               {showDownloadBtn && (
                 <button
@@ -449,33 +625,54 @@ export default function DataTable<T = any>({
                 </button>
               )}
             </div>
+            )}
           </div>
 
         </div>
       </div>
 
+      {aboveTable}
+
       {/* Table container */}
       <div className="bg-white border rounded-md shadow-sm">
         {/* Horizontal scroll */}
         <div className="overflow-x-auto">
-          {/* Vertical scroll (95% height) */}
+          {/* Vertical scroll (68vh by default; pages may opt in to their own max-height classes) */}
           <div
-            className="overflow-y-auto"
-            style={{ maxHeight: "68vh" }}
+            className={scrollAreaClassName ? `overflow-y-auto ${scrollAreaClassName}` : "overflow-y-auto"}
+            style={scrollAreaClassName ? undefined : { maxHeight: "68vh" }}
           >
             <table
-              className={`${scroll_y ? "min-w-max" : "min-w-full"} divide-y divide-gray-100`}
+              className={`${scroll_y ? "min-w-max" : "min-w-full"} ${bordered ? "border-separate border-spacing-0" : "divide-y divide-gray-100"}`}
             >
               <thead className="bg-gray-50 sticky top-0 z-10">
                 <tr>
-                  {columns.map((col) => {
+                  {selectable && (
+                    <th className={`w-10 ${headPad.replace("px-3", "px-2").replace("px-4", "px-2")} text-left${grid}`}>
+                      <label className="inline-flex items-center justify-center p-1.5 -m-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all rows on this page"
+                          className="w-4 h-4 cursor-pointer accent-[#635bff]"
+                          checked={allOnPageSelected}
+                          disabled={loading || data.length === 0}
+                          ref={(el) => {
+                            if (el) el.indeterminate = someOnPageSelected;
+                          }}
+                          onChange={toggleAllOnPage}
+                        />
+                      </label>
+                    </th>
+                  )}
+                  {columns.map((col, colIdx) => {
                     const isActive = orderingKey === (col.orderKey ?? col.key);
+                    const isSticky = stickyLastColumn && colIdx === lastColIdx;
                     return (
                       <th
                         key={col.key}
                         style={{ width: col.width }}
-                        className={`px-4 py-3 text-left text-sm font-medium text-gray-600 ${col.sort_allowed ? "cursor-pointer select-none" : ""
-                          }`}
+                        className={`${headPad} text-left text-sm font-medium text-gray-600${grid} ${col.sort_allowed ? "cursor-pointer select-none" : ""
+                          }${isSticky ? ` ${STICKY_SHADOW} z-20 bg-gray-50` : ""}`}
                         onClick={() => handleSort(col)}
                       >
                         <div className="inline-flex items-center gap-2">
@@ -497,10 +694,55 @@ export default function DataTable<T = any>({
 
                   <>
                     {/* Skeleton Loading Rows */}
-                    {[...Array(10)].map((_, i) => (
+                    {dense ? (
+                      // Dense tables size columns to their content, so skeleton bars get
+                      // explicit widths (else columns collapse), one row per expected row,
+                      // and the same accent edge / checkbox / action-icon shapes as real rows.
+                      [...Array(Math.min(pageSize, 25))].map((_, i) => (
+                        <tr key={i} className="animate-pulse">
+                          {selectable && (
+                            <td className={`w-10 ${checkPad}${grid}${rowAccentColor ? " border-l-4 border-l-gray-200" : ""}`}>
+                              <div className="h-4 w-4 rounded bg-gray-200" />
+                            </td>
+                          )}
+                          {columns.map((col, colIdx) => {
+                            const isLast = colIdx === lastColIdx;
+                            const accent = !selectable && colIdx === 0 && rowAccentColor ? " border-l-4 border-l-gray-200" : "";
+                            const widths = ["w-24", "w-20", "w-28", "w-16", "w-20", "w-14", "w-24", "w-12"];
+                            return (
+                              <td
+                                key={col.key}
+                                className={`${cellPad}${grid}${accent}${stickyLastColumn && isLast ? ` ${STICKY_SHADOW} z-[5] bg-white` : ""}`}
+                              >
+                                {stickyLastColumn && isLast ? (
+                                  <div className="flex items-center gap-1.5">
+                                    {[...Array(5)].map((__, k) => (
+                                      <div key={k} className="h-5 w-5 rounded-md bg-gray-200" />
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div className="space-y-1.5 py-0.5">
+                                    <div className={`h-3 rounded bg-gray-200 ${widths[(colIdx + i) % widths.length]}`} />
+                                    {colIdx % 3 === 1 && <div className="h-2.5 w-14 rounded bg-gray-100" />}
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))
+                    ) : [...Array(10)].map((_, i) => (
                       <tr key={i} className="animate-pulse">
-                        {columns.map((col) => (
-                          <td key={col.key} className="px-4 py-3">
+                        {selectable && (
+                          <td className={`w-10 ${checkPad}${grid}`}>
+                            <div className="h-3 w-4 bg-gray-200 rounded"></div>
+                          </td>
+                        )}
+                        {columns.map((col, colIdx) => (
+                          <td
+                            key={col.key}
+                            className={`${cellPad}${grid}${stickyLastColumn && colIdx === lastColIdx ? ` ${STICKY_SHADOW} z-[5] bg-white` : ""}`}
+                          >
                             <div className="h-3 w-full bg-gray-200 rounded"></div>
                           </td>
                         ))}
@@ -510,30 +752,58 @@ export default function DataTable<T = any>({
 
                 ) : data.length === 0 ? (
                   <tr>
-                    <td colSpan={columns.length} className="py-6 text-center text-sm text-gray-500">
+                    <td colSpan={totalCols} className="py-6 text-center text-sm text-gray-500">
                       {error ? <span className="text-red-500">{error}</span> : emptyMessage}
                     </td>
                   </tr>
                 ) : (
-                  data.map((row, idx) => (
-                    
+                  data.map((row, idx) => {
+                    const rowBg = rowBgColor?.(row) ?? "";
+                    const rowAccent = rowAccentColor ? `border-l-4 ${rowAccentColor(row) || "border-l-transparent"}` : "";
+                    const rowId = selectable ? rowIdOf(row) : undefined;
+                    const isSelected = selectable && selectedSet.has(String(rowId));
+                    return (
                     <tr
                       key={(row as any).id ?? idx}
                       onClick={() => onRowClick?.(row)}
                       className={[
                         "transition-colors hover:bg-gray-200",
+                        stickyLastColumn ? "group" : "",
                         onRowClick ? "cursor-pointer" : "",
-                        rowBgColor?.(row) ?? "",
+                        rowBg,
+                        isSelected ? "!bg-indigo-50" : "",
                         //getHoverBg(rowBgColor?.(row)),
                       ].join(" ")}
                     >
-                      {columns.map((col) => (
-                        <td key={col.key} className="px-4 py-3 text-sm align-top">
+                      {selectable && (
+                        <td
+                          className={`w-10 ${checkPad} align-top cursor-default ${rowAccent}${grid}`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <label className="inline-flex items-center justify-center p-1.5 -m-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              aria-label="Select row"
+                              className="w-4 h-4 cursor-pointer accent-[#635bff]"
+                              checked={isSelected}
+                              onChange={() => toggleRow(row)}
+                            />
+                          </label>
+                        </td>
+                      )}
+                      {columns.map((col, colIdx) => (
+                        <td
+                          key={col.key}
+                          className={`${cellPad} text-sm align-top${grid}${!selectable && colIdx === 0 && rowAccent ? ` ${rowAccent}` : ""}${stickyLastColumn && colIdx === lastColIdx
+                            ? ` ${STICKY_SHADOW} z-[5] ${isSelected ? "!bg-indigo-50" : `${rowBg || "bg-white"} group-hover:bg-gray-200`}`
+                            : ""}`}
+                        >
                           {renderCell(col, row)}
                         </td>
                       ))}
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -542,14 +812,17 @@ export default function DataTable<T = any>({
       </div>
 
       {/* Pagination */}
-      <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="text-sm text-gray-600">
+      <div className={compact
+        ? "mt-2 flex flex-wrap items-center gap-x-3 gap-y-2"
+        : "mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"}>
+        {footerStart}
+        <div className={compact ? "text-sm text-gray-600 whitespace-nowrap" : "text-sm text-gray-600"}>
           Showing <span className="font-medium">{Math.min(page * pageSize + 1, count)}</span> to{" "}
           <span className="font-medium">{Math.min((page + 1) * pageSize, count)}</span> of{" "}
           <span className="font-medium">{count}</span>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className={compact ? "flex items-center gap-2 ml-auto" : "flex items-center gap-2 w-full sm:w-auto"}>
           <select
             value={pageSize}
             onChange={(e) => {
@@ -557,7 +830,7 @@ export default function DataTable<T = any>({
               setPageSize(s);
               setPage(0);
             }}
-            className="border px-2 py-1 rounded-md text-sm w-full sm:w-auto"
+            className={compact ? "h-8 border px-2 rounded-md text-sm bg-white" : "border px-2 py-1 rounded-md text-sm w-full sm:w-auto"}
             aria-label="Rows per page"
           >
             {pageSizeOptions.map((s) => (
@@ -567,22 +840,22 @@ export default function DataTable<T = any>({
             ))}
           </select>
 
-          <div className="flex items-center gap-2 ml-auto sm:ml-0">
+          <div className={compact ? "flex items-center gap-1" : "flex items-center gap-2 ml-auto sm:ml-0"}>
             <button
               onClick={() => setPage(Math.max(0, page - 1))}
               disabled={page === 0}
-              className="px-3 py-1 border rounded disabled:opacity-50 text-sm"
+              className={compact ? "h-8 px-3 border rounded bg-white disabled:opacity-50 text-sm" : "px-3 py-1 border rounded disabled:opacity-50 text-sm"}
               aria-label="Previous page"
             >
               Prev
             </button>
 
-            <span className="px-3 py-1 text-sm">{page + 1}</span>
+            <span className={compact ? "min-w-[2rem] px-1 text-center text-sm" : "px-3 py-1 text-sm"}>{page + 1}</span>
 
             <button
               onClick={() => setPage(Math.min(Math.ceil(count / pageSize) - 1, page + 1))}
               disabled={(page + 1) * pageSize >= count}
-              className="px-3 py-1 border rounded disabled:opacity-50 text-sm"
+              className={compact ? "h-8 px-3 border rounded bg-white disabled:opacity-50 text-sm" : "px-3 py-1 border rounded disabled:opacity-50 text-sm"}
               aria-label="Next page"
             >
               Next

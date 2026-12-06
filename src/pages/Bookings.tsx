@@ -1,14 +1,21 @@
-import React, { useState, useCallback } from "react";
+import React, { useState } from "react";
+import BookingHistoryItem from "../components/BookingHistoryItem";
+import { historyDayLabel } from "../utils/bookingHistory";
+import BookingPaymentItem from "../components/BookingPaymentItem";
+import BookingDocumentItem from "../components/BookingDocumentItem";
 import Header from "../components/Header";
 import Sidebar from "../components/Sidebar";
 import DataTable from "../components/DataTable";
 import CommonDrawer from "../components/CommonDrawer";
 
-import { Pencil, IndianRupee, FileText, History, DownloadIcon, RefreshCwIcon, LinkIcon, PhoneOutgoing } from "lucide-react";
+import { Pencil, IndianRupee, FileText, History, DownloadIcon, PhoneOutgoing } from "lucide-react";
 import BookingEditDrawer from "../components/BookingEditDrawer";
 import { useNavigate } from "react-router-dom";
 import { customerApi } from "../api/axios";
 import { CommunicationDrawer } from "../components/drawer/CommunicationDrawer"
+import StaffFilterControls from "../components/StaffFilterControls";
+import { useStaffFilter } from "../hooks/useStaffFilter";
+import BookingBulkActionDrawer, { BULK_MAX_IDS } from "../components/BookingBulkActionDrawer";
 
 
 const BookingsPage: React.FC = () => {
@@ -24,17 +31,26 @@ const BookingsPage: React.FC = () => {
   const [downloadDates, setDownloadDates] = useState({ from: "", to: "" });
   const [downloadDisable,setDownloadDisable]  = useState(false);
 
+  // staff filter (same rules as Dashboard); params omitted for "All staff" / on failure
+  const staff = useStaffFilter();
+
+  // row selection (current page only) + bulk drawer
+  const [selectedIds, setSelectedIds] = useState<Array<string | number>>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const tooManySelected = selectedIds.length > BULK_MAX_IDS;
+
 
   const navigate = useNavigate();
   const handleDownloadSubmit = async () => {
     setDownloadDisable(true)
     try {
-      // Construct params using existing active filters + selected download range
-      const params = new URLSearchParams({
-        ...filters, // Existing status/payment filters
-        date_from: downloadDates.from || "",
-        date_to: downloadDates.to || "",
+      // Construct params using existing active filters + staff filter + selected download range
+      const params = new URLSearchParams();
+      Object.entries({ ...filters, ...staff.staffParams }).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== "") params.append(k, String(v));
       });
+      params.set("date_from", downloadDates.from || "");
+      params.set("date_to", downloadDates.to || "");
 
       await customerApi.get(`/bookings-list/export/?${params.toString()}`);
 
@@ -89,57 +105,58 @@ const BookingsPage: React.FC = () => {
   // }
 
 
-  const rowStatusBg = (status?: string | null) => {
+  // Status colour shown as a left border on each row (no row background).
+  const rowStatusAccent = (status?: string | null) => {
     switch ((status || "").toLowerCase()) {
 
       // 1️⃣ New / untouched
       case "open":
-        return "bg-blue-50";
+        return "border-l-blue-400";
 
       // 1️⃣ Rescheduled
       case "rescheduled":
-        return "bg-orange-50";
+        return "border-l-orange-400";
 
       // 2️⃣ Verified
       case "verified":
-        return "bg-yellow-50";
+        return "border-l-yellow-400";
 
       // 3️⃣ Root manager
       case "root_manager":
-        return "bg-indigo-50";
+        return "border-l-indigo-400";
 
       // 4️⃣ Phlebo assigned
       case "phlebo":
-        return "bg-amber-100";
+        return "border-l-amber-500";
 
       // 5️⃣ Sample collected
       case "sample_collected":
-        return "bg-cyan-50";
+        return "border-l-cyan-400";
 
       // 6️⃣ Payment collected
       case "payment_collected":
-        return "bg-emerald-50";
+        return "border-l-emerald-500";
 
       // 7️⃣ Report uploaded
       case "report_uploaded":
-        return "bg-violet-50";
+        return "border-l-violet-400";
 
       // 8️⃣ Health manager
       case "health_manager":
-        return "bg-teal-50";
+        return "border-l-teal-400";
 
       // 9️⃣ Dietitian
       case "dietitian":
-        return "bg-pink-50";
+        return "border-l-pink-400";
 
       // ✅ Completed
       case "completed":
-        return "bg-green-50";
+        return "border-l-green-500";
 
       // ❌ Terminal states
       case "failed":
       case "cancelled":
-        return "bg-red-50";
+        return "border-l-red-400";
 
       default:
         return null;
@@ -197,21 +214,43 @@ const BookingsPage: React.FC = () => {
     setFilterModalOpen(false);
   };
 
+  // "Name (mobile)" -> { name, mobile }; falls back to the whole string as the name.
+  const splitNameMobile = (str?: string | null) => {
+    const m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(str || "");
+    return m ? { name: m[1] || m[2], mobile: m[1] ? m[2] : "" } : { name: str || "", mobile: "" };
+  };
+
+  // "Full Name - Role" -> { name, role }
+  const splitNameRole = (str?: string | null) => {
+    const s = str || "";
+    const i = s.lastIndexOf(" - ");
+    return i > 0 ? { name: s.slice(0, i), role: s.slice(i + 3) } : { name: s, role: "" };
+  };
+
+  const formatAmount = (v: any) => `₹${Number(v ?? 0).toFixed(2)}`;
+
   const columns = [
     {
       key: "ref_id",
       label: "Ref ID",
       sort_allowed: true,
       render: (row: any) => (
-        <div className="font-medium text-sm">{row.ref_id}</div>
+        <div className="font-medium text-sm whitespace-nowrap">{row.ref_id}</div>
       ),
-      width: "100px",
     },
     {
       key: "created_by_str",
       label: "Created by",
-      render: (row: any) => row.created_by_str || "—",
-      width: "200px",
+      render: (row: any) => {
+        if (!row.created_by_str) return "—";
+        const { name, role } = splitNameRole(row.created_by_str);
+        return (
+          <div className="flex max-w-[12rem] items-baseline gap-1 whitespace-nowrap" title={row.created_by_str}>
+            <span className="truncate">{name}</span>
+            {role && <span className="shrink-0 text-xs text-gray-500">· {role}</span>}
+          </div>
+        );
+      },
     },
     {
       key: "user_str",
@@ -224,20 +263,33 @@ const BookingsPage: React.FC = () => {
 
           const parsed = JSON.parse(user);
           if (parsed?.role?.name == 'Phlebo') {
-            return row.user_str.slice(0, -13) || "—"
+            const name = (row.user_str || "").slice(0, -13);
+            return name ? (
+              <div className="max-w-[12rem] truncate whitespace-nowrap" title={name}>{name}</div>
+            ) : "—"
           }
         }
-        return row.user_str || "—"
+        if (!row.user_str) return "—";
+        const { name, mobile } = splitNameMobile(row.user_str);
+        return (
+          <div className="flex max-w-[15rem] items-baseline gap-1 whitespace-nowrap" title={row.user_str}>
+            <span className="truncate">{name}</span>
+            {mobile && <span className="shrink-0 text-xs text-gray-500 tabular-nums">{mobile}</span>}
+          </div>
+        );
       },
-      width: "200px",
     },
     {
       key: "location_str",
       label: "Location",
       orderKey: "address__location__city",
       sort_allowed: true,
-      render: (row: any) => row.location_str || "—",
-      width: "280px",
+      render: (row: any) =>
+        row.location_str ? (
+          <div className="max-w-[11rem] truncate whitespace-nowrap" title={row.location_str}>
+            {row.location_str}
+          </div>
+        ) : "—",
     },
     {
       key: "status",
@@ -283,7 +335,7 @@ const BookingsPage: React.FC = () => {
 
         return (
           <span
-            className={`inline-block text-center px-2 py-1 min-w-[140px] rounded-full border text-xs font-medium ${statusColor(
+            className={`inline-block text-center px-2 py-0.5 min-w-[7.5rem] rounded-full border text-xs leading-4 font-medium whitespace-nowrap ${statusColor(
               raw
             )}`}
           >
@@ -291,7 +343,6 @@ const BookingsPage: React.FC = () => {
           </span>
         );
       },
-      width: "140px",
     },
     {
       key: "payment_status",
@@ -320,7 +371,7 @@ const BookingsPage: React.FC = () => {
 
         return (
           <span
-            className={`inline-block text-center px-2 py-1 min-w-[100px] rounded-full border text-xs font-medium ${paymentColor(
+            className={`inline-block text-center px-2 py-0.5 min-w-[4.5rem] rounded-full border text-xs leading-4 font-medium whitespace-nowrap ${paymentColor(
               raw
             )}`}
           >
@@ -328,80 +379,94 @@ const BookingsPage: React.FC = () => {
           </span>
         );
       },
-      width: "140px",
     },
     {
       key: "initial_amount",
-      label: "Initial Amount",
+      label: "Initial Amt",
       sort_allowed: true,
-      render: (row: any) => `₹${Number(row.initial_amount ?? 0).toFixed(2)}`,
-      width: "100px",
+      render: (row: any) => (
+        <div className="whitespace-nowrap tabular-nums text-gray-600" title="Initial amount">
+          {formatAmount(row.initial_amount)}
+        </div>
+      ),
     },
     {
       key: "final_amount",
       label: "Amount",
       sort_allowed: true,
-      render: (row: any) => `₹${Number(row.final_amount ?? 0).toFixed(2)}`,
-      width: "100px",
+      render: (row: any) => (
+        <div className="whitespace-nowrap tabular-nums font-medium">{formatAmount(row.final_amount)}</div>
+      ),
     },
     {
       key: "created_at",
-      label: "Created At",
+      label: "Created",
       sort_allowed: true,
-      render: (row: any) => new Date(row.created_at).toLocaleDateString(),
-      width: "140px",
+      render: (row: any) => (
+        <div
+          className="whitespace-nowrap tabular-nums"
+          title={row.created_at ? new Date(row.created_at).toLocaleString() : undefined}
+        >
+          {new Date(row.created_at).toLocaleDateString()}
+        </div>
+      ),
     },
     {
       key: "time_slot",
       orderKey: "scheduled_date",
       label: "Time Slot",
       sort_allowed: true,
-      render: (row: any) => row.scheduled_date + '\n | \n' + row.scheduled_time_slot,
-      width: "280px",
+      render: (row: any) => (
+        <div className="whitespace-nowrap tabular-nums">
+          {row.scheduled_date}
+          <span className="mx-1 text-gray-300">|</span>
+          <span className="text-gray-600">{row.scheduled_time_slot}</span>
+        </div>
+      ),
     },
     {
       key: "actions",
       label: "Actions",
       render: (row: any) => (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-0.5">
           <button
-            className={`p-1 rounded-md ${allowed_edit(row.status) ? "hover:bg-gray-100 cursor-pointer" : "opacity-40 cursor-not-allowed"
-              }`} title="Edit"
+            className={`p-1.5 rounded-md ${allowed_edit(row.status) ? "hover:bg-green-50 cursor-pointer" : "opacity-40 cursor-not-allowed"
+              }`} title="Call" aria-label="Call"
             disabled={!allowed_edit(row.status)}
             onClick={(e) => {
               e.stopPropagation();
               setDrawerData({ open: true, id: row.id })
             }}
           >
-            <PhoneOutgoing className="w-5 h-5 text-gray-600 hover:text-primary " />
+            <PhoneOutgoing className={`w-4 h-4 ${allowed_edit(row.status) ? "text-green-600" : "text-gray-400"}`} />
           </button>
           <button
-            className={`p-1 rounded-md ${allowed_edit(row.status) ? "hover:bg-gray-100 cursor-pointer" : "opacity-40 cursor-not-allowed"
-              }`} title="Edit"
+            className={`p-1.5 rounded-md ${allowed_edit(row.status) ? "hover:bg-blue-50 cursor-pointer" : "opacity-40 cursor-not-allowed"
+              }`} title="Edit" aria-label="Edit"
             disabled={!allowed_edit(row.status)}
             onClick={(e) => {
               e.stopPropagation();
               setDrawerEdit({ open: true, id: row.id, row })
             }}
           >
-            <Pencil className="w-5 h-5 text-gray-600 hover:text-primary " />
+            <Pencil className={`w-4 h-4 ${allowed_edit(row.status) ? "text-blue-600" : "text-gray-400"}`} />
           </button>
 
           {/* History Drawer */}
           <button
-            className="p-1 hover:bg-gray-100 rounded"
-            title="History"
+            className="p-1.5 hover:bg-amber-50 rounded-md"
+            title="History" aria-label="History"
             onClick={(e) => {
               e.stopPropagation();
               setDrawerHistory({ open: true, id: row.id })
             }}
           >
-            <History className="w-5 h-5 text-gray-600 hover:text-primary" />
+            <History className="w-4 h-4 text-amber-600" />
           </button>
 
           {/* Payments Drawer */}
           <button
-            className={`p-1 rounded-md ${(row.payment_count ?? 0) > 0 ? "hover:bg-gray-100 cursor-pointer" : "opacity-40 cursor-not-allowed"
+            className={`p-1.5 rounded-md ${(row.payment_count ?? 0) > 0 ? "hover:bg-emerald-50 cursor-pointer" : "opacity-40 cursor-not-allowed"
               }`}
             title={(row.payment_count ?? 0) > 0 ? "Payments" : "No payments available"}
             disabled={!((row.payment_count ?? 0) > 0)}
@@ -410,12 +475,12 @@ const BookingsPage: React.FC = () => {
               (row.payment_count ?? 0) > 0 && setDrawerPayments({ open: true, id: row.id })
             }}
           >
-            <IndianRupee className="w-5 h-5 text-gray-600 hover:text-primary" />
+            <IndianRupee className={`w-4 h-4 ${(row.payment_count ?? 0) > 0 ? "text-emerald-600" : "text-gray-400"}`} />
           </button>
 
           {/* Documents Drawer */}
           <button
-            className={`p-1 rounded-md ${(row.document_count ?? 0) > 0 ? "hover:bg-gray-100 cursor-pointer" : "opacity-40 cursor-not-allowed"
+            className={`p-1.5 rounded-md ${(row.document_count ?? 0) > 0 ? "hover:bg-violet-50 cursor-pointer" : "opacity-40 cursor-not-allowed"
               }`}
             title={(row.document_count ?? 0) > 0 ? "Documents" : "No documents available"}
             disabled={!((row.document_count ?? 0) > 0)}
@@ -424,12 +489,11 @@ const BookingsPage: React.FC = () => {
               (row.document_count ?? 0) > 0 && setDrawerDocuments({ open: true, id: row.id })
             }}
           >
-            <FileText className="w-5 h-5 text-gray-600 hover:text-primary" />
+            <FileText className={`w-4 h-4 ${(row.document_count ?? 0) > 0 ? "text-violet-600" : "text-gray-400"}`} />
           </button>
 
         </div>
       ),
-      width: "110px",
     },
   ];
 
@@ -440,7 +504,7 @@ const BookingsPage: React.FC = () => {
       <div className="flex-1 flex flex-col overflow-hidden">
         <Header onMenuToggle={() => setSidebarOpen(true)} title="Bookings" />
 
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+        <main className="flex-1 overflow-y-auto p-3 lg:p-4">
           <DataTable
             header="Customer Bookings"
             subheader="Create and Update customer booking"
@@ -456,11 +520,60 @@ const BookingsPage: React.FC = () => {
             onRowClick={(row) => {
               window.location.href = `/bookings/${row.id}/edit`;
             }}
-            rowBgColor={(row) => rowStatusBg(row.status)}
-            extraParams={{ ...filters, reloadKey }}
+            rowAccentColor={(row) => rowStatusAccent(row.status)}
+            bordered
+            dense
+            extraParams={{ ...filters, ...staff.staffParams, reloadKey }}
+            ready={staff.ready}
+            compact
+            scrollAreaClassName="max-h-[68vh] lg:max-h-none lg:h-[max(16rem,calc(100dvh-15.5rem))] xl:h-[max(16rem,calc(100dvh-11rem))]"
+            stickyLastColumn
+            selectable
+            selectedIds={selectedIds}
+            onSelectionChange={(ids) => setSelectedIds(ids)}
+            toolbarExtra={
+              <StaffFilterControls
+                staffOpts={staff.staffOpts}
+                staffId={staff.staffId}
+                scope={staff.scope}
+                showStaffFilter={staff.showStaffFilter}
+                showScopeToggle={staff.showScopeToggle}
+                onStaffChange={staff.onStaffChange}
+                onScopeChange={staff.setScope}
+                selectClassName="w-full sm:w-44"
+                compact
+              />
+            }
+            footerStart={
+              selectedIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-[#635bff]/30 bg-[#635bff]/5 py-1 pl-3 pr-1 text-sm">
+                  <span className="font-medium text-gray-900 whitespace-nowrap">
+                    {selectedIds.length} selected
+                  </span>
+                  <button
+                    onClick={() => setBulkOpen(true)}
+                    disabled={tooManySelected}
+                    className="h-8 px-3 rounded-md bg-[#635bff] text-white text-sm disabled:opacity-50"
+                  >
+                    Bulk action
+                  </button>
+                  <button
+                    onClick={() => setSelectedIds([])}
+                    className="h-8 px-3 rounded-md border bg-white text-sm text-gray-700 hover:bg-gray-50"
+                  >
+                    Clear
+                  </button>
+                  {tooManySelected && (
+                    <span className="w-full pr-2 text-xs text-red-700">
+                      Bulk actions support at most {BULK_MAX_IDS} bookings at a time. Select fewer bookings.
+                    </span>
+                  )}
+                </div>
+              )
+            }
             onFilterClick={handleOpenFilter}
             onAddClick={handleOpenAdd}
-            defaultPageSize={10}
+            defaultPageSize={25}
             emptyMessage="No bookings found"
           />
 
@@ -578,6 +691,17 @@ const BookingsPage: React.FC = () => {
           )}
         </main>
       </div>
+      {/* ------------------------- BULK ACTION DRAWER ------------------------- */}
+      <BookingBulkActionDrawer
+        open={bulkOpen}
+        bookingIds={selectedIds.map(String)}
+        onClose={() => setBulkOpen(false)}
+        onApplied={() => {
+          setSelectedIds([]);
+          setReloadKey(Date.now());
+        }}
+      />
+
       {/* ------------------------- EditBooking DRAWER ------------------------- */}
       <BookingEditDrawer
         open={drawerEdit.open}
@@ -604,99 +728,17 @@ const BookingsPage: React.FC = () => {
 
         /** ⭐ Fully Upgraded Payment Card (Old CRM Style) */
         renderItem={(p: any, refreshList: () => void) => (
-          <div className="space-y-3">
-
-            {/* HEADER — Amount + Update Button */}
-            <div className="flex items-center justify-between">
-              <div className="text-lg font-semibold text-gray-900">
-                ₹{p.amount}
-              </div>
-
-              {/* UPDATE PAYMENT STATUS */}
-              <button
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  try {
-                    await customerApi.post(
-                      `/payments/booking/${drawerPayments.id}/refresh-latest/`
-                    );
-                    refreshList();
-                  } catch (err) {
-                    console.error("Failed to update payment", err);
-                  }
-                }}
-                title="Refresh Payment Status"
-                className="p-1.5 rounded border border-blue-600 text-blue-600 hover:bg-blue-50"
-              >
-                <RefreshCwIcon className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* STATUS + METHOD */}
-            <div className="flex flex-wrap gap-2 items-center text-sm">
-
-              {/* STATUS BADGE */}
-              <span
-                className={`px-2 py-0.5 rounded-full text-xs font-medium 
-          ${p.status === "paid"
-                    ? "bg-green-100 text-green-700"
-                    : p.status === "failed"
-                      ? "bg-red-100 text-red-700"
-                      : "bg-gray-100 text-gray-700"
-                  }
-        `}
-              >
-                {p.status.toUpperCase()}
-              </span>
-
-              {/* METHOD */}
-              <span className="text-gray-600 text-sm">
-                {p.method}
-              </span>
-            </div>
-
-            {/* CREATED AT */}
-            <div className="text-xs text-gray-500">
-              {new Date(p.created_at).toLocaleString("en-IN", {
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </div>
-
-            {/* PAYMENT LINK */}
-            {p.payment_link && (
-              <div>
-                <a
-                  href={p.payment_link}
-                  target="_blank"
-                  className="border px-3 py-1.5 rounded text-sm flex items-center gap-2 hover:bg-gray-50"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <LinkIcon className="w-4 h-4 text-gray-600" />
-                  Payment Link
-                </a>
-              </div>
-            )}
-
-            {/* FILE DOWNLOAD */}
-            {p.file_url && (
-              <div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    window.open(p.file_url, "_blank");
-                  }}
-                  className="border px-3 py-1.5 rounded text-sm flex items-center gap-2 hover:bg-gray-50"
-                >
-                  <DownloadIcon className="w-4 h-4 text-gray-600" />
-                  Download Receipt
-                </button>
-              </div>
-            )}
-          </div>
+          <BookingPaymentItem
+            payment={p}
+            onRefresh={async () => {
+              try {
+                await customerApi.post(`/payments/booking/${drawerPayments.id}/refresh-latest/`);
+              } catch (err) {
+                console.error("Failed to update payment", err);
+              }
+              refreshList();
+            }}
+          />
         )}
 
       />
@@ -775,57 +817,7 @@ const BookingsPage: React.FC = () => {
         heading="Documents"
         noDataMsg="No documents uploaded"
         noDataSubMsg="Upload related files such as reports or receipts"
-        renderItem={(doc: any) => (
-          <div
-            key={doc.id}
-            className=""
-          >
-            {/* HEADER ROW */}
-            <div className="flex items-start justify-between">
-              <div className="font-semibold text-gray-900 text-base">
-                {doc.name}
-              </div>
-
-              {/* Chip */}
-              <span className="px-2 py-1 text-xs rounded-full border border-primary text-primary uppercase">
-                {doc.doc_type?.replace(/_/g, " ") || "OTHER"}
-              </span>
-            </div>
-
-            {/* DESCRIPTION */}
-            {doc.description && (
-              <div className="text-sm text-gray-600 mt-1">
-                {doc.description}
-              </div>
-            )}
-
-            {/* META INFO */}
-            <div className="flex items-center gap-2 text-xs text-gray-500 mt-2">
-              <span>Uploaded by {doc.uploaded_by_name || "Unknown"}</span>
-              <span>•</span>
-              <span>
-                {new Date(doc.created_at).toLocaleString("en-IN", {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
-            </div>
-
-            {/* DOWNLOAD BUTTON */}
-            <div className="mt-3">
-              <button
-                onClick={() => window.open(doc.file_url, "_blank")}
-                className="border px-3 py-1.5 rounded text-sm flex items-center gap-2 hover:bg-gray-50"
-              >
-                <DownloadIcon className="w-5 h-5 text-gray-600 hover:text-primary" />
-                Download
-              </button>
-            </div>
-          </div>
-        )}
+        renderItem={(doc: any) => <BookingDocumentItem doc={doc} />}
 
       />
 
@@ -841,50 +833,9 @@ const BookingsPage: React.FC = () => {
         heading="Action History"
         noDataMsg="No history"
         noDataSubMsg="No actions logged for this booking"
-        renderItem={(h: any) => (
-          <div >
-
-            {/* ACTION BADGE */}
-            <span
-              className={`
-        inline-block px-2 py-0.5 rounded-full text-xs font-semibold
-        ${h.action === "create"
-                  ? "bg-green-100 text-green-700"
-                  : h.action === "update"
-                    ? "bg-blue-100 text-blue-700"
-                    : h.action === "cancel"
-                      ? "bg-red-100 text-red-700"
-                      : "bg-gray-100 text-gray-700"
-                }
-      `}
-            >
-              {h.action.toUpperCase()}
-            </span>
-
-            {/* USER */}
-            <div className="text-sm text-gray-900 font-medium">
-              {h.user_str}
-            </div>
-
-            {/* NOTES */}
-            {h.notes && (
-              <div className="text-sm text-gray-600 whitespace-pre-line">
-                {h.notes}
-              </div>
-            )}
-
-            {/* TIMESTAMP */}
-            <div className="text-xs text-gray-500">
-              {new Date(h.created_at).toLocaleString("en-IN", {
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </div>
-          </div>
-        )}
+        renderItem={(h: any) => <BookingHistoryItem entry={h} />}
+        variant="timeline"
+        groupLabel={historyDayLabel}
 
       />
     </div>
