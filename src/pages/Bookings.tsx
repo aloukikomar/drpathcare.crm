@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Hash as HashIcon, Users as UsersIcon, UserRound as UserRoundIcon, MapPin as MapPinIcon, Activity as ActivityIcon, CreditCard as CreditCardIcon, IndianRupee as IndianRupeeIcon, CalendarPlus as CalendarPlusIcon, Clock as ClockIcon, Zap as ZapIcon } from "lucide-react";
 import UserAvatar, { AgentStack } from "../components/UserAvatar";
 import RowActionsMenu, { type RowAction } from "../components/RowActionsMenu";
 import BookingHistoryItem from "../components/BookingHistoryItem";
@@ -106,6 +107,24 @@ const BookingsPage: React.FC = () => {
   //   }
   // }
 
+
+  // Row hover = the status colour rows used to have as their background.
+  // Literal class strings so Tailwind compiles them (row + pinned cells).
+  const STATUS_HOVER: Record<string, { row: string; cell: string }> = {
+    open: { row: "hover:bg-blue-50", cell: "group-hover:bg-blue-50" },
+    rescheduled: { row: "hover:bg-orange-50", cell: "group-hover:bg-orange-50" },
+    verified: { row: "hover:bg-yellow-50", cell: "group-hover:bg-yellow-50" },
+    root_manager: { row: "hover:bg-indigo-50", cell: "group-hover:bg-indigo-50" },
+    phlebo: { row: "hover:bg-amber-100", cell: "group-hover:bg-amber-100" },
+    sample_collected: { row: "hover:bg-cyan-50", cell: "group-hover:bg-cyan-50" },
+    payment_collected: { row: "hover:bg-emerald-50", cell: "group-hover:bg-emerald-50" },
+    report_uploaded: { row: "hover:bg-violet-50", cell: "group-hover:bg-violet-50" },
+    health_manager: { row: "hover:bg-teal-50", cell: "group-hover:bg-teal-50" },
+    dietitian: { row: "hover:bg-pink-50", cell: "group-hover:bg-pink-50" },
+    completed: { row: "hover:bg-green-50", cell: "group-hover:bg-green-50" },
+    cancelled: { row: "hover:bg-red-50", cell: "group-hover:bg-red-50" },
+    failed: { row: "hover:bg-red-50", cell: "group-hover:bg-red-50" },
+  };
 
   // Status colour shown as a left border on each row (no row background).
   const rowStatusAccent = (status?: string | null) => {
@@ -234,6 +253,7 @@ const BookingsPage: React.FC = () => {
   const columns = [
     {
       key: "ref_id",
+      icon: HashIcon,
       label: "Ref ID",
       sort_allowed: true,
       render: (row: any) => (
@@ -242,6 +262,7 @@ const BookingsPage: React.FC = () => {
     },
     {
       key: "team",
+      icon: UsersIcon,
       label: "Agents",
       render: (row: any) => {
         // Everyone on the booking: purple ring = created it, green dot = handling now.
@@ -256,6 +277,7 @@ const BookingsPage: React.FC = () => {
     },
     {
       key: "user_str",
+      icon: UserRoundIcon,
       label: "User",
       orderKey: "user__first_name",
       sort_allowed: true,
@@ -283,6 +305,7 @@ const BookingsPage: React.FC = () => {
     },
     {
       key: "location_str",
+      icon: MapPinIcon,
       label: "Location",
       orderKey: "address__location__city",
       sort_allowed: true,
@@ -295,6 +318,7 @@ const BookingsPage: React.FC = () => {
     },
     {
       key: "status",
+      icon: ActivityIcon,
       label: "Status",
       sort_allowed: true,
       render: (row: any) => {
@@ -348,6 +372,7 @@ const BookingsPage: React.FC = () => {
     },
     {
       key: "payment_status",
+      icon: CreditCardIcon,
       label: "Payment",
       sort_allowed: true,
       render: (row: any) => {
@@ -395,6 +420,7 @@ const BookingsPage: React.FC = () => {
     // },
     {
       key: "final_amount",
+      icon: IndianRupeeIcon,
       label: "Amount",
       sort_allowed: true,
       render: (row: any) => (
@@ -403,6 +429,7 @@ const BookingsPage: React.FC = () => {
     },
     {
       key: "created_at",
+      icon: CalendarPlusIcon,
       label: "Created",
       sort_allowed: true,
       render: (row: any) => (
@@ -416,6 +443,7 @@ const BookingsPage: React.FC = () => {
     },
     {
       key: "time_slot",
+      icon: ClockIcon,
       orderKey: "scheduled_date",
       label: "Time Slot",
       sort_allowed: true,
@@ -429,6 +457,7 @@ const BookingsPage: React.FC = () => {
     },
     {
       key: "actions",
+      icon: ZapIcon,
       label: "Actions",
       render: (row: any) => {
         const canEdit = allowed_edit(row.status);
@@ -506,8 +535,10 @@ const BookingsPage: React.FC = () => {
               window.location.href = `/bookings/${row.id}/edit`;
             }}
             rowAccentColor={(row) => rowStatusAccent(row.status)}
+            rowHoverClasses={(row) => STATUS_HOVER[(row.status || "").toLowerCase()] || null}
             bordered
             dense
+            headerVariant="brand"
             extraParams={{ ...filters, ...staff.staffParams, reloadKey }}
             ready={staff.ready}
             compact

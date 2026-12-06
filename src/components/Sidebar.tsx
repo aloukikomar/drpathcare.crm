@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -59,10 +59,35 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const rawUser = localStorage.getItem("user");
   const user = rawUser ? JSON.parse(rawUser) : null;
 
+  // Desktop rail: expand only when hovering a menu icon (after a short delay),
+  // stay open while the pointer is anywhere on the sidebar, collapse on leave.
+  // The empty rail strip next to the page (e.g. table tick boxes) doesn't trigger it.
+  const [expanded, setExpanded] = useState(false);
+  const openTimer = useRef<number | null>(null);
+  const clearOpenTimer = () => {
+    if (openTimer.current !== null) {
+      window.clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+  };
+  const scheduleOpen = () => {
+    if (expanded || openTimer.current !== null) return;
+    openTimer.current = window.setTimeout(() => {
+      openTimer.current = null;
+      setExpanded(true);
+    }, 150);
+  };
+  const collapse = () => {
+    clearOpenTimer();
+    setExpanded(false);
+  };
+  useEffect(() => clearOpenTimer, []);
+
   const handleNavigation = (path: string, disabled: boolean) => {
     if (disabled) return;
     navigate(path);
     onClose();
+    collapse();
   };
 
   return (
@@ -75,35 +100,53 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         />
       )}
 
-      {/* Sidebar */}
+      {/* Desktop: keeps a 64px slot in the page layout; the sidebar itself is
+          fixed and slides out OVER the content on hover, so nothing jumps. */}
+      <div className="hidden lg:block lg:w-16 lg:shrink-0" aria-hidden />
+
+      {/* Sidebar
+          - Phones/tablets: full-width drawer toggled by the menu button (unchanged).
+          - Desktop (lg+): icon-only rail; hover or keyboard focus expands it. */}
       <aside
+        data-expanded={expanded ? "true" : "false"}
+        onMouseLeave={collapse}
         className={`
-          fixed top-0 left-0 h-full w-64 z-50
+          group/sidebar
+          fixed top-0 left-0 h-full w-64 z-50 overflow-hidden
           transform transition-transform duration-300
-          lg:relative lg:translate-x-0
+          lg:translate-x-0 lg:transition-[width,box-shadow] lg:duration-200 lg:ease-out
+          ${expanded ? "lg:w-60 lg:shadow-2xl" : "lg:w-16"}
+          lg:focus-within:w-60 lg:focus-within:shadow-2xl
           ${isOpen ? "translate-x-0" : "-translate-x-full"}
         `}
         style={{ backgroundColor: SIDEBAR_BG, borderRight: `1px solid ${BORDER}` }}
       >
         {/* ===================== HEADER ===================== */}
         <div
-          className="p-4 flex items-center justify-between"
+          className="relative flex h-20 items-center justify-center px-4 lg:h-16 lg:px-3"
           style={{ borderBottom: `1px solid ${BORDER}` }}
         >
+          {/* Full logo: phones, and desktop while expanded */}
           <img
             src="/logo1.png"
-            alt="Logo"
-            className="h-16 object-contain mx-auto"
+            alt="DrPathCare"
+            className="h-16 object-contain lg:hidden lg:h-11 lg:group-data-[expanded=true]/sidebar:block lg:group-focus-within/sidebar:block"
+          />
+          {/* Logo mark: collapsed desktop rail */}
+          <img
+            src="/crm.png"
+            alt="DrPathCare"
+            className="hidden h-9 w-9 rounded-lg object-cover lg:block lg:group-data-[expanded=true]/sidebar:hidden lg:group-focus-within/sidebar:hidden"
           />
 
-          <button onClick={onClose} className="lg:hidden">
+          <button onClick={onClose} className="absolute right-4 lg:hidden" aria-label="Close menu">
             <X className="w-5 h-5" style={{ color: TEXT }} />
           </button>
         </div>
 
         {/* ===================== MENU ===================== */}
-        <nav className="p-4">
-          <ul className="space-y-2">
+        <nav className="p-4 lg:px-3">
+          <ul className="space-y-2 lg:space-y-1">
             {menuItems.map(({ icon: Icon, label, path, permission }) => {
               const isActive = location.pathname.startsWith(path);
               const allowed = !permission || hasPermission(user, permission);
@@ -113,7 +156,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                   <button
                     onClick={() => handleNavigation(path, !allowed)}
                     disabled={!allowed}
-                    className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition"
+                    title={label}
+                    aria-label={label}
+                    className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition lg:px-[10px] lg:py-2.5"
                     style={{
                       backgroundColor: isActive ? PRIMARY : "transparent",
                       color: !allowed
@@ -125,18 +170,21 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                       opacity: allowed ? 1 : 0.5,
                     }}
                     onMouseEnter={(e) => {
+                      scheduleOpen();
                       if (!isActive && allowed) {
                         e.currentTarget.style.backgroundColor = SECONDARY;
                       }
                     }}
                     onMouseLeave={(e) => {
+                      // leaving an icon before the delay = just passing by: don't open
+                      if (!expanded) clearOpenTimer();
                       if (!isActive) {
                         e.currentTarget.style.backgroundColor = "transparent";
                       }
                     }}
                   >
                     <Icon
-                      className="w-5 h-5"
+                      className="w-5 h-5 shrink-0"
                       style={{
                         color: !allowed
                           ? DISABLED
@@ -145,7 +193,10 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                           : TEXT,
                       }}
                     />
-                    <span className="font-medium">{label}</span>
+                    {/* Label: always on phones; on desktop only while expanded */}
+                    <span className="font-medium whitespace-nowrap transition-opacity duration-150 lg:opacity-0 lg:group-data-[expanded=true]/sidebar:opacity-100 lg:group-focus-within/sidebar:opacity-100">
+                      {label}
+                    </span>
                   </button>
                 </li>
               );

@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.tsx';
+import '@fontsource-variable/geist'; // UI font, bundled with the app (no Google Fonts request)
 import './styles.css';
 
 // Send logs to parent frame (like a preview system)

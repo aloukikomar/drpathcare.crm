@@ -1,3 +1,8 @@
+import defaultTheme from "tailwindcss/defaultTheme";
+
+// UI font: Geist (bundled via @fontsource-variable/geist), with system fallbacks.
+const uiFont = ['"Geist Variable"', "Geist", ...defaultTheme.fontFamily.sans];
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: [
@@ -8,7 +13,9 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        inter: ['Inter', 'sans-serif'],
+        sans: uiFont,
+        // legacy class name used in App.tsx (`font-inter`); now Geist too
+        inter: uiFont,
       },
       colors: {
         primary: '#635bff',

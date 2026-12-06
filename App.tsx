@@ -35,7 +35,7 @@ const App: React.FC = () => {
   return (
     <Theme appearance="inherit" radius="large" scaling="100%">
       <Router>
-        <main className="min-h-screen font-inter">
+        <main className="min-h-screen font-sans">
           <Routes>
             {/* PUBLIC */}
             <Route path="/" element={<Home />} />

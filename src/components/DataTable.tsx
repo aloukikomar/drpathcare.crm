@@ -13,6 +13,8 @@ import "react-date-range/dist/theme/default.css";
 export type Column<T = any> = {
   key: string; // property on row OR unique identifier
   label: string;
+  /** Opt-in: small icon shown before the header label (e.g. a lucide-react icon). */
+  icon?: React.ComponentType<{ className?: string }>;
   width?: string;
   sort_allowed?: boolean;
   // If API uses a different ordering key (e.g. user__email), set orderKey
@@ -56,10 +58,18 @@ export type DataTableProps<T = any> = {
   rowBgColor?: (row: T) => string | null;
   /** Opt-in: Tailwind left-border colour class per row (e.g. "border-l-blue-400"), drawn as a 4px accent on the row's first cell. */
   rowAccentColor?: (row: T) => string | null;
+  /**
+   * Opt-in: per-row hover background. Return literal Tailwind classes (so they
+   * are compiled): `row` for the <tr> (e.g. "hover:bg-blue-50") and `cell` for
+   * pinned cells (e.g. "group-hover:bg-blue-50"). Default hover is grey.
+   */
+  rowHoverClasses?: (row: T) => { row: string; cell: string } | null;
   /** Opt-in: grid lines between all rows and columns (tabular look). */
   bordered?: boolean;
   /** Opt-in: tighter cell padding for shorter rows. */
   dense?: boolean;
+  /** Opt-in header look: "brand" = purple column icons, semibold dark-grey labels, purple arrow on the sorted column. */
+  headerVariant?: "default" | "brand";
   initialSearch?: string;
   className?: string;
   emptyMessage?: string;
@@ -117,8 +127,10 @@ export default function DataTable<T = any>({
   onRowClick,
   rowBgColor,   // ✅ NEW
   rowAccentColor,
+  rowHoverClasses,
   bordered = false,
   dense = false,
+  headerVariant = "default",
   onRefresh,
   initialSearch = "",
   className,
@@ -369,6 +381,12 @@ export default function DataTable<T = any>({
   const vAlign = dense ? "align-middle" : "align-top";
   // Checkbox column: fixed width, box centred, whole cell clickable.
   const checkCell = "w-10 min-w-[2.5rem] px-0 text-center";
+  // Header look (default keeps the original grey header for other pages).
+  const brandHead = headerVariant === "brand";
+  const headBg = "bg-gray-50"; // same background for both variants; "brand" changes text, icons and line
+  const headText = brandHead ? "font-semibold text-gray-700" : "font-medium text-gray-600";
+  const headIcon = brandHead ? "text-[#635bff]" : "text-gray-400";
+  const headLine = ""; // brand variant keeps the normal header border
   // Checkbox column stays pinned on the left while the table scrolls sideways.
   const STICKY_LEFT = "sticky left-0 shadow-[inset_-1px_0_0_#e5e7eb,6px_0_8px_-6px_rgba(0,0,0,0.18)]";
   const checkLabel = "flex h-full min-h-[1.75rem] w-full cursor-pointer items-center justify-center";
@@ -652,10 +670,10 @@ export default function DataTable<T = any>({
             <table
               className={`${scroll_y ? "min-w-max" : "min-w-full"} ${bordered ? "border-separate border-spacing-0" : "divide-y divide-gray-100"}`}
             >
-              <thead className="bg-gray-50 sticky top-0 z-10">
+              <thead className={`${headBg} sticky top-0 z-10`}>
                 <tr>
                   {selectable && (
-                    <th className={`${checkCell} ${STICKY_LEFT} z-20 bg-gray-50 ${headPad.replace(/px-\d+/, "px-0")} align-middle${grid}${rowAccentColor ? " border-l-4 border-l-transparent" : ""}`}>
+                    <th className={`${checkCell} ${STICKY_LEFT} z-20 ${headBg} ${headPad.replace(/px-\d+/, "px-0")} align-middle${grid}${headLine}${rowAccentColor ? " border-l-4 border-l-transparent" : ""}`}>
                       <label className={checkLabel}>
                         <input
                           type="checkbox"
@@ -678,14 +696,15 @@ export default function DataTable<T = any>({
                       <th
                         key={col.key}
                         style={{ width: col.width }}
-                        className={`${headPad} text-left text-sm font-medium text-gray-600${grid} ${col.sort_allowed ? "cursor-pointer select-none" : ""
-                          }${isSticky ? ` ${STICKY_SHADOW} z-20 bg-gray-50` : ""}`}
+                        className={`${headPad} text-left text-sm ${headText}${grid}${headLine} ${col.sort_allowed ? "cursor-pointer select-none" : ""
+                          }${isSticky ? ` ${STICKY_SHADOW} z-20 ${headBg}` : ""}`}
                         onClick={() => handleSort(col)}
                       >
                         <div className="inline-flex items-center gap-2">
+                          {col.icon && <col.icon className={`h-3.5 w-3.5 shrink-0 ${headIcon}`} aria-hidden />}
                           <span>{col.label}</span>
                           {col.sort_allowed && (
-                            <span className="text-xs text-gray-400" aria-hidden>
+                            <span className={`text-xs ${isActive && brandHead ? "text-[#635bff]" : "text-gray-400"}`} aria-hidden>
                               {isActive ? (orderingDir === "asc" ? "▲" : "▼") : "⇅"}
                             </span>
                           )}
@@ -766,6 +785,9 @@ export default function DataTable<T = any>({
                 ) : (
                   data.map((row, idx) => {
                     const rowBg = rowBgColor?.(row) ?? "";
+                    const hover = rowHoverClasses?.(row) || null;
+                    const rowHover = hover?.row || "hover:bg-gray-200";
+                    const cellHover = hover?.cell || "group-hover:bg-gray-200";
                     const rowAccent = rowAccentColor ? `border-l-4 ${rowAccentColor(row) || "border-l-transparent"}` : "";
                     const rowId = selectable ? rowIdOf(row) : undefined;
                     const isSelected = selectable && selectedSet.has(String(rowId));
@@ -774,7 +796,7 @@ export default function DataTable<T = any>({
                       key={(row as any).id ?? idx}
                       onClick={() => onRowClick?.(row)}
                       className={[
-                        "transition-colors hover:bg-gray-200",
+                        `transition-colors ${rowHover}`,
                         stickyLastColumn || selectable ? "group" : "",
                         onRowClick ? "cursor-pointer" : "",
                         rowBg,
@@ -784,7 +806,7 @@ export default function DataTable<T = any>({
                     >
                       {selectable && (
                         <td
-                          className={`${checkCell} ${STICKY_LEFT} z-[5] ${isSelected ? "!bg-indigo-50" : `${rowBg || "bg-white"} group-hover:bg-gray-200`} ${checkPad.replace(/px-\d+/, "px-0")} ${vAlign} ${rowAccent}${grid}`}
+                          className={`${checkCell} ${STICKY_LEFT} z-[5] ${isSelected ? "!bg-indigo-50" : `${rowBg || "bg-white"} ${cellHover}`} ${checkPad.replace(/px-\d+/, "px-0")} ${vAlign} ${rowAccent}${grid}`}
                           onClick={(e) => e.stopPropagation()}
                         >
                           <label className={checkLabel}>
@@ -802,7 +824,7 @@ export default function DataTable<T = any>({
                         <td
                           key={col.key}
                           className={`${cellPad} text-sm ${vAlign}${grid}${!selectable && colIdx === 0 && rowAccent ? ` ${rowAccent}` : ""}${stickyLastColumn && colIdx === lastColIdx
-                            ? ` ${STICKY_SHADOW} z-[5] ${isSelected ? "!bg-indigo-50" : `${rowBg || "bg-white"} group-hover:bg-gray-200`}`
+                            ? ` ${STICKY_SHADOW} z-[5] ${isSelected ? "!bg-indigo-50" : `${rowBg || "bg-white"} ${cellHover}`}`
                             : ""}`}
                         >
                           {renderCell(col, row)}
