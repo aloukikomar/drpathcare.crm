@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Hash as HashIcon, Users as UsersIcon, UserRound as UserRoundIcon, MapPin as MapPinIcon, Activity as ActivityIcon, CreditCard as CreditCardIcon, IndianRupee as IndianRupeeIcon, CalendarPlus as CalendarPlusIcon, Clock as ClockIcon, Zap as ZapIcon } from "lucide-react";
 import UserAvatar, { AgentStack } from "../components/UserAvatar";
 import RowActionsMenu, { type RowAction } from "../components/RowActionsMenu";
@@ -24,7 +24,12 @@ import BookingBulkActionDrawer, { BULK_MAX_IDS } from "../components/BookingBulk
 const BookingsPage: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  // `filters` = applied (drives the table + export); `draftFilters` = what the
+  // filter panel is editing. Only Apply copies the draft into `filters`.
   const [filters, setFilters] = useState<Record<string, any>>({});
+  const [draftFilters, setDraftFilters] = useState<Record<string, any>>({});
+  const FILTER_KEYS = ["status", "payment_status", "state", "city"];
+  const activeFilterCount = FILTER_KEYS.filter((k) => filters[k]).length;
 
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -89,7 +94,14 @@ const BookingsPage: React.FC = () => {
     row: any,
   }>({ open: false, id: null, row: null, });
 
-  const handleOpenFilter = () => setFilterModalOpen(true);
+  const handleOpenFilter = () => {
+    setDraftFilters(filters); // start from what's applied
+    setFilterModalOpen(true);
+  };
+  const handleCancelFilter = () => {
+    setDraftFilters(filters); // discard edits
+    setFilterModalOpen(false);
+  };
   const handleOpenAdd = () => navigate("/bookings/create");
 
   // const handleMakeCall = async (booking_id) => {
@@ -230,8 +242,64 @@ const BookingsPage: React.FC = () => {
 
   }
 
+  // ---- Address filters (state / city): options come from bookings this user can see ----
+  type LocationOptions = {
+    states: { state: string; count: number }[];
+    cities: { city: string; state: string; count: number }[];
+  };
+  const [locations, setLocations] = useState<LocationOptions>({ states: [], cities: [] });
+  // The table's exact query (dates, staff, status, payment, search…), so the
+  // option counts match what the list shows when an option is picked.
+  const [tableQuery, setTableQuery] = useState<Record<string, any> | null>(null);
+  const locationQueryKey = tableQuery
+    ? JSON.stringify(
+        Object.fromEntries(
+          Object.entries(tableQuery)
+            .filter(([k, v]) => !["page", "page_size", "ordering", "reloadKey", "state", "city", "status", "payment_status"].includes(k)
+              && v !== undefined && v !== null && v !== "")
+            // status / payment come from the panel while it's open (draft), else from the applied filters
+            .concat(
+              (["status", "payment_status"] as const)
+                .map((k) => [k, (filterModalOpen ? draftFilters : filters)[k]] as [string, any])
+                .filter(([, v]) => v),
+            )
+            .sort(([a], [b]) => a.localeCompare(b)),
+        ),
+      )
+    : null;
+  useEffect(() => {
+    if (locationQueryKey === null) return;
+    let cancelled = false;
+    customerApi
+      .get("/bookings-list/locations/", { params: JSON.parse(locationQueryKey) })
+      .then((res: any) => {
+        if (!cancelled) setLocations({ states: res?.states || [], cities: res?.cities || [] });
+      })
+      .catch(() => {
+        if (!cancelled) setLocations({ states: [], cities: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [locationQueryKey]);
+  const titleCase = (v: string) => v.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  // Options come back only when they have matching bookings; keep the current
+  // selection visible (with 0) so an empty list is explained and can be cleared.
+  const stateOptions =
+    draftFilters.state && !locations.states.some((s) => s.state === draftFilters.state)
+      ? [{ state: draftFilters.state as string, count: 0 }, ...locations.states]
+      : locations.states;
+  const citiesForState = draftFilters.state
+    ? locations.cities.filter((c) => c.state === draftFilters.state)
+    : locations.cities;
+  const cityOptions =
+    draftFilters.city && !citiesForState.some((c) => c.city === draftFilters.city)
+      ? [{ city: draftFilters.city as string, state: (draftFilters.state as string) || "", count: 0 }, ...citiesForState]
+      : citiesForState;
+
   const handleApplyFilters = (newFilters: Record<string, any>) => {
-    setFilters(newFilters);
+    // drop empty values so they don't count as active or reach the API
+    setFilters(Object.fromEntries(Object.entries(newFilters).filter(([, v]) => v !== undefined && v !== null && v !== "")));
     setFilterModalOpen(false);
   };
 
@@ -536,6 +604,9 @@ const BookingsPage: React.FC = () => {
             }}
             rowAccentColor={(row) => rowStatusAccent(row.status)}
             rowHoverClasses={(row) => STATUS_HOVER[(row.status || "").toLowerCase()] || null}
+            onQueryChange={(p) =>
+              setTableQuery((prev) => (JSON.stringify(prev) === JSON.stringify(p) ? prev : p))
+            }
             bordered
             dense
             headerVariant="brand"
@@ -588,6 +659,7 @@ const BookingsPage: React.FC = () => {
               )
             }
             onFilterClick={handleOpenFilter}
+            activeFilterCount={activeFilterCount}
             onAddClick={handleOpenAdd}
             defaultPageSize={25}
             emptyMessage="No bookings found"
@@ -595,8 +667,8 @@ const BookingsPage: React.FC = () => {
 
           {/* --------------------- FILTER MODAL --------------------- */}
           {filterModalOpen && (
-            <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-              <div className="bg-white p-6 rounded w-full max-w-md">
+            <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={handleCancelFilter}>
+              <div className="bg-white p-5 sm:p-6 rounded w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
                 <h3 className="text-lg font-semibold mb-4">Filters</h3>
 
                 {/* STATUS FILTER */}
@@ -606,9 +678,9 @@ const BookingsPage: React.FC = () => {
                   </label>
                   <select
                     className="w-full border px-3 py-2 rounded"
-                    value={filters.status || ""}
+                    value={draftFilters.status || ""}
                     onChange={(e) =>
-                      setFilters((prev) => ({
+                      setDraftFilters((prev) => ({
                         ...prev,
                         status: e.target.value || undefined,
                       }))
@@ -637,9 +709,9 @@ const BookingsPage: React.FC = () => {
                   </label>
                   <select
                     className="w-full border px-3 py-2 rounded"
-                    value={filters.payment_status || ""}
+                    value={draftFilters.payment_status || ""}
                     onChange={(e) =>
-                      setFilters((prev) => ({
+                      setDraftFilters((prev) => ({
                         ...prev,
                         payment_status: e.target.value || undefined,
                       }))
@@ -653,11 +725,68 @@ const BookingsPage: React.FC = () => {
                   </select>
                 </div>
 
+                {/* ADDRESS FILTERS: STATE + CITY */}
+                <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block mb-1 text-sm font-medium">State</label>
+                    <select
+                      className="w-full border px-3 py-2 rounded"
+                      value={draftFilters.state || ""}
+                      onChange={(e) => {
+                        const state = e.target.value || undefined;
+                        setDraftFilters((prev) => {
+                          // clear the city if it isn't in the newly chosen state
+                          const cityStillValid =
+                            !prev.city || !state ||
+                            locations.cities.some((c) => c.city === prev.city && c.state === state);
+                          return { ...prev, state, city: cityStillValid ? prev.city : undefined };
+                        });
+                      }}
+                    >
+                      <option value="">All states</option>
+                      {stateOptions.map((s) => (
+                        <option key={s.state} value={s.state}>
+                          {titleCase(s.state)} ({s.count})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block mb-1 text-sm font-medium">City</label>
+                    <select
+                      className="w-full border px-3 py-2 rounded"
+                      value={draftFilters.city || ""}
+                      onChange={(e) => {
+                        const city = e.target.value || undefined;
+                        const match = locations.cities.find((c) => c.city === city);
+                        setDraftFilters((prev) => ({
+                          ...prev,
+                          city,
+                          // picking a city also sets its state (keeps the two consistent)
+                          state: city && match && !prev.state ? match.state : prev.state,
+                        }));
+                      }}
+                    >
+                      <option value="">All cities</option>
+                      {cityOptions.map((c) => (
+                        <option key={`${c.city}|${c.state}`} value={c.city}>
+                          {titleCase(c.city)}{draftFilters.state || !c.state ? "" : `, ${titleCase(c.state)}`} ({c.count})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
                 {/* ACTIONS */}
                 <div className="flex justify-between items-center">
                   {/* RESET */}
                   <button
-                    onClick={() => setFilters({})}
+                    onClick={() => {
+                      // Reset applies immediately: clear everything and close
+                      setDraftFilters({});
+                      setFilters({});
+                      setFilterModalOpen(false);
+                    }}
                     className="px-3 py-2 border rounded text-sm text-gray-700 hover:bg-gray-50"
                   >
                     Reset
@@ -665,14 +794,14 @@ const BookingsPage: React.FC = () => {
 
                   <div className="flex gap-2">
                     <button
-                      onClick={() => setFilterModalOpen(false)}
+                      onClick={handleCancelFilter}
                       className="px-3 py-2 border rounded"
                     >
                       Cancel
                     </button>
 
                     <button
-                      onClick={() => handleApplyFilters(filters)}
+                      onClick={() => handleApplyFilters(draftFilters)}
                       className="px-3 py-2 bg-primary text-white rounded"
                     >
                       Apply

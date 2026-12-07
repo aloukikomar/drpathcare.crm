@@ -11,9 +11,11 @@ import {
 import Header from "../components/Header";
 import Sidebar from "../components/Sidebar";
 import StatsWidget from "../components/StatsWidget";
+import BookingsChartCard from "../components/BookingsChartCard";
 import StaffFilterControls from "../components/StaffFilterControls";
 import { useStaffFilter } from "../hooks/useStaffFilter";
 import { customerApi } from "../api/axios";
+import { STATUS_COLORS } from "../utils/bookingStatusColors";
 
 import { DateRangePicker } from "react-date-range";
 import "react-date-range/dist/styles.css";
@@ -45,43 +47,6 @@ const formatINR = (x: unknown) =>
 
 const prettyStatus = (s: unknown) =>
   String(s ?? "").replaceAll("_", " ").toUpperCase();
-
-// semantic colors (same meaning everywhere)
-const STATUS_COLORS: Record<string, string> = {
-  // 1️⃣ New / untouched
-  open: "#3b82f6", // blue-500
-
-  // 2️⃣ Verified
-  verified: "#facc15", // yellow-400
-
-  // 3️⃣ Root manager
-  root_manager: "#6366f1", // indigo-500
-
-  // 4️⃣ Phlebo assigned
-  phlebo: "#f59e0b", // amber-500
-
-  // 5️⃣ Sample collected
-  sample_collected: "#06b6d4", // cyan-500
-
-  // 6️⃣ Payment collected
-  payment_collected: "#10b981", // emerald-500
-
-  // 7️⃣ Report uploaded
-  report_uploaded: "#8b5cf6", // violet-500
-
-  // 8️⃣ Health manager
-  health_manager: "#14b8a6", // teal-500
-
-  // 9️⃣ Dietitian
-  dietitian: "#ec4899", // pink-500
-
-  // ✅ Completed
-  completed: "#22c55e", // green-500 (final success)
-
-  // ❌ Terminal
-  failed: "#ef4444", // red-500
-  cancelled: "#ef4444",
-};
 
 /* ----------------------------------
    Types
@@ -400,6 +365,20 @@ const Dashboard: React.FC = () => {
               <StatsWidget key={i} {...s} />
             ))}
           </div>
+
+          {/* BOOKINGS CHART (trend / by agent) */}
+          <BookingsChartCard
+            ready={staffReady}
+            dateFrom={formatDate(appliedRange.startDate)}
+            dateTo={formatDate(appliedRange.endDate)}
+            staffParams={staffParams}
+            showAgentView={staffParams.scope !== "self"}
+            showTeamView={
+              staffId === null ||
+              (staffParams.scope === "team" &&
+                !["Agent", "Team Lead"].includes(selectedOption?.role ?? ""))
+            }
+          />
 
           {/* PIE + ACTIVITY */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-3">

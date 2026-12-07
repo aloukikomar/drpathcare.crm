@@ -64,6 +64,14 @@ export type DataTableProps<T = any> = {
    * pinned cells (e.g. "group-hover:bg-blue-50"). Default hover is grey.
    */
   rowHoverClasses?: (row: T) => { row: string; cell: string } | null;
+  /**
+   * Opt-in: called with the exact query params of every list request (search,
+   * date range, ordering, page, extraParams), so a page can fetch related data
+   * (e.g. filter-option counts) with the same filters.
+   */
+  onQueryChange?: (params: Record<string, any>) => void;
+  /** Opt-in: number of active filters, shown as a badge on the Filter button (0 = no badge). */
+  activeFilterCount?: number;
   /** Opt-in: grid lines between all rows and columns (tabular look). */
   bordered?: boolean;
   /** Opt-in: tighter cell padding for shorter rows. */
@@ -128,6 +136,8 @@ export default function DataTable<T = any>({
   rowBgColor,   // ✅ NEW
   rowAccentColor,
   rowHoverClasses,
+  onQueryChange,
+  activeFilterCount = 0,
   bordered = false,
   dense = false,
   headerVariant = "default",
@@ -191,6 +201,9 @@ export default function DataTable<T = any>({
 
   // keep latest values for the auto-clear effect without re-running it
   const selectionRef = useRef({ selected, updateSelection });
+  // latest onQueryChange without making it a fetch-effect dependency
+  const onQueryChangeRef = useRef(onQueryChange);
+  onQueryChangeRef.current = onQueryChange;
   selectionRef.current = { selected, updateSelection };
 
   // debounce search
@@ -251,6 +264,8 @@ export default function DataTable<T = any>({
         params[dateFromParam] = formatDate(range[0].startDate);
         params[dateToParam] = formatDate(range[0].endDate);
       }
+
+      onQueryChangeRef.current?.({ ...params });
 
 
       try {
@@ -575,11 +590,16 @@ export default function DataTable<T = any>({
                 {showFilterBtn && (
                   <button
                     onClick={onFilterClick}
-                    title="Filter"
-                    aria-label="Filter"
-                    className="h-9 w-9 inline-flex items-center justify-center rounded-md border bg-white text-gray-700 hover:bg-gray-50"
+                    title={activeFilterCount > 0 ? `Filters (${activeFilterCount} active)` : "Filter"}
+                    aria-label={activeFilterCount > 0 ? `Filters, ${activeFilterCount} active` : "Filter"}
+                    className={`relative h-9 w-9 inline-flex items-center justify-center rounded-md border hover:bg-gray-50 ${activeFilterCount > 0 ? "border-[#635bff] bg-[#635bff]/5 text-[#635bff]" : "bg-white text-gray-700"}`}
                   >
                     <SlidersHorizontal className="w-4 h-4" />
+                    {activeFilterCount > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#635bff] text-white text-[10px] font-semibold leading-[18px] text-center ring-2 ring-white">
+                        {activeFilterCount}
+                      </span>
+                    )}
                   </button>
                 )}
                 {onRefresh && (
@@ -623,9 +643,14 @@ export default function DataTable<T = any>({
               {showFilterBtn && (
                 <button
                   onClick={onFilterClick}
-                  className="px-3 py-2 border rounded-md text-sm w-full sm:w-auto"
+                  className={`px-3 py-2 border rounded-md text-sm w-full sm:w-auto inline-flex items-center justify-center gap-1.5 ${activeFilterCount > 0 ? "border-[#635bff] text-[#635bff]" : ""}`}
                 >
                   Filter
+                  {activeFilterCount > 0 && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#635bff] text-white text-[10px] font-semibold leading-[18px] text-center">
+                      {activeFilterCount}
+                    </span>
+                  )}
                 </button>
               )}
 
