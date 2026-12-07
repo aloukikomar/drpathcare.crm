@@ -267,8 +267,10 @@ const BookingsPage: React.FC = () => {
         ),
       )
     : null;
+  // Options are only shown in the filter panel: fetch while it's open (on
+  // open, and when the draft status/payment changes), not on every table load.
   useEffect(() => {
-    if (locationQueryKey === null) return;
+    if (!filterModalOpen || locationQueryKey === null) return;
     let cancelled = false;
     customerApi
       .get("/bookings-list/locations/", { params: JSON.parse(locationQueryKey) })
@@ -281,7 +283,7 @@ const BookingsPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [locationQueryKey]);
+  }, [filterModalOpen, locationQueryKey]);
   const titleCase = (v: string) => v.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
   // Options come back only when they have matching bookings; keep the current
   // selection visible (with 0) so an empty list is explained and can be cleared.
