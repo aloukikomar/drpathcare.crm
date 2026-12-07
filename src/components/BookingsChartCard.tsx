@@ -53,6 +53,7 @@ type ChartsResponse = {
 // Recharts needs flat keys: c_<status> = count, a_<status> = amount
 type Flat = Record<string, any>;
 
+const NON_AGENT_NOTE = "No sales agent · booked by Health Manager / ops";
 const TOTAL_COLOR = "#374151"; // gray-700: the total line is ink, not a status
 
 const nf = (n: number) => Math.round(n).toLocaleString("en-IN");
@@ -244,14 +245,17 @@ const BookingsChartCard: React.FC<Props> = ({
 
   const statuses = useMemo(() => data?.statuses ?? [], [data]);
 
-  // column rows (agents or teams) + "Unassigned", biggest first by the
+  // column rows (agents or teams) + "Non-agent", biggest first by the
   // current metric; catch-all columns (no id) go last. Flattened for Recharts.
   const columnRows = useMemo(() => {
     if (!data) return [];
     const rows: AgentRow[] = [...(mode === "teams" ? data.by_team ?? [] : data.by_agent)];
     const m = metric === "count" ? "total" : "amount";
     rows.sort((a, b) => Number(a.id === null) - Number(b.id === null) || b[m] - a[m]);
-    if (data.unassigned) rows.push({ ...data.unassigned, id: null, name: "Unassigned", role: null });
+    // bookings with no sales person on them (today: created by Health
+    // Managers / ops staff)
+    if (data.unassigned)
+      rows.push({ ...data.unassigned, id: null, name: "Non-agent", role: NON_AGENT_NOTE });
     return rows.map((r) => flatten(r, statuses));
   }, [data, statuses, mode, metric]);
   const agentRows = columnRows;
@@ -285,7 +289,7 @@ const BookingsChartCard: React.FC<Props> = ({
   const visibleTotal = (r: Flat) => barStatuses.reduce((sum, s) => sum + (r[key(s, metric)] || 0), 0);
 
   const columnSub = (r: Flat): string | undefined => {
-    if (mode !== "teams") return r.role ?? undefined;
+    if (mode !== "teams" || r.role === NON_AGENT_NOTE) return r.role ?? undefined;
     if (r.agents == null) return undefined;
     const n = `${r.agents} agent${r.agents === 1 ? "" : "s"} with bookings`;
     return r.id !== null && r.is_active === false ? `${n} · team lead inactive` : n;
