@@ -10,11 +10,13 @@ import {
   Bell,
   FileText,
   Settings,
+  Target,
   X,
 } from "lucide-react";
 
 import { hasPermission } from "../utils/hasPermission";
 import type { PermissionKey } from "../utils/permissions";
+import { canAccessLeads } from "../utils/leads";
 
 /* ===================== COLORS ===================== */
 const PRIMARY = "#635bff";
@@ -35,12 +37,15 @@ interface MenuItem {
   label: string;
   path: string;
   permission?: PermissionKey;
+  /** Opt-in extra access check (e.g. role-based); item is disabled when it returns false. */
+  allow?: (user: any) => boolean;
 }
 
 /* ===================== MENU CONFIG ===================== */
 const menuItems: MenuItem[] = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" },
   { icon: Calendar, label: "Bookings", path: "/bookings" },
+  { icon: Target, label: "Leads", path: "/leads", allow: canAccessLeads },
   { icon: MessageSquare, label: "Enquiry", path: "/enquiry" },
   { icon: IndianRupee, label: "Incentives", path: "/incentives" },
   { icon: Users, label: "Customers", path: "/customers", permission: "customers" },
@@ -147,8 +152,10 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         {/* ===================== MENU ===================== */}
         <nav className="p-4 lg:px-3">
           <ul className="space-y-2 lg:space-y-1">
-            {menuItems.map(({ icon: Icon, label, path, permission }) => {
+            {menuItems.map(({ icon: Icon, label, path, permission, allow }) => {
               const isActive = location.pathname.startsWith(path);
+              // items with an `allow` check (Leads) are hidden, not greyed out
+              if (allow && !allow(user)) return null;
               const allowed = !permission || hasPermission(user, permission);
 
               return (

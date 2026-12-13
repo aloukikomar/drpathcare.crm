@@ -108,6 +108,8 @@ export type DataTableProps<T = any> = {
   scrollAreaClassName?: string;
   /** Opt-in: content rendered at the start of the pagination row (e.g. a selection bar). */
   footerStart?: React.ReactNode;
+  /** Opt-in: when this value changes the table goes back to page 1 (e.g. a view tab switch). */
+  resetPageKey?: string | number;
 };
 
 // ---------- Component ----------
@@ -156,6 +158,7 @@ export default function DataTable<T = any>({
   compact = false,
   scrollAreaClassName,
   footerStart,
+  resetPageKey,
 }: DataTableProps<T>) {
   // table state
   const [page, setPage] = useState<number>(0); // 0-indexed UI
@@ -168,6 +171,13 @@ export default function DataTable<T = any>({
   const [count, setCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(!ready);
   const [error, setError] = useState<string | null>(null);
+
+  // opt-in: back to page 1 when resetPageKey changes (adjusted during render, no extra fetch)
+  const [prevResetKey, setPrevResetKey] = useState(resetPageKey);
+  if (prevResetKey !== resetPageKey) {
+    setPrevResetKey(resetPageKey);
+    setPage(0);
+  }
 
   // const [dateFrom, setDateFrom] = useState<string>("");
   // const [dateTo, setDateTo] = useState<string>("");

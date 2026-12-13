@@ -20,6 +20,7 @@ import Settings from "./src/pages/Settings";
 import NotFound from "./src/pages/NotFound";
 import Incentives from "./src/pages/Incentives"
 import OldLeads from "./src/pages/OldLeads"
+import Leads from "./src/pages/Leads";
 
 import ProtectedRoute from "./src/components/ProtectedRoute";
 import { PERMISSIONS } from "./src/utils/permissions";
@@ -74,6 +75,14 @@ const App: React.FC = () => {
               element={
                 <ProtectedRoute>
                   <BookingEdit />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/leads"
+              element={
+                <ProtectedRoute>
+                  <Leads />
                 </ProtectedRoute>
               }
             />

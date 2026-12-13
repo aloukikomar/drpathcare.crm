@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import Header from "../components/Header";
 import Sidebar from "../components/Sidebar";
 import CustomerAddressDrawer from "../components/CustomerAddressDrawer";
@@ -14,6 +14,8 @@ import CustomerDetailsSection from "../components/booking-create/CustomerDetails
 import BookingDetailsSection from "../components/booking-create/BookingDetailsSection";
 import ReviewSection from "../components/booking-create/ReviewSection";
 import FormDrawer from "../components/FormDrawer";
+import { Target } from "lucide-react";
+import { prettyMobile, titleCase, type LeadDetail } from "../utils/leads";
 
 export interface ItemRow {
     id: number;
@@ -30,6 +32,11 @@ const BookingCreate: React.FC = () => {
     const [activeTab, setActiveTab] = useState(0);
     const [searchParams] = useSearchParams();
     const customerParam = searchParams.get("customer");
+    // Lead conversion (opt-in): only active when ?lead= is present
+    const leadParam = searchParams.get("lead");
+    const patientParam = searchParams.get("patient");
+    const [leadInfo, setLeadInfo] = useState<LeadDetail | null>(null);
+    const leadPrefilled = useRef(false);
 
     // -------------- booking data --------------
     const [customer, setCustomer] = useState<any>(null);
@@ -84,7 +91,7 @@ const BookingCreate: React.FC = () => {
                 offer_total: offerSum,
                 final_amount: finalAmount,
                 total_savings: baseSum - finalAmount,
-                remarks: "Created from CRM",
+                remarks: leadParam ? `Created from lead ${leadInfo?.ref_id || `#${leadParam}`}` : "Created from CRM",
                 items: items.map((i) => ({
                     patient: i.patient?.id,
                     base_price: i.price,
@@ -96,6 +103,13 @@ const BookingCreate: React.FC = () => {
 
             const res = await customerApi.post("/bookings/", payload);
             if (res?.id) {
+                if (leadParam) {
+                    // stay loading (Create disabled) until the lead is linked
+                    // and the page redirects — a second click would create a
+                    // duplicate booking
+                    await linkLeadToBooking(res.id);
+                    return;
+                }
                 setIsLoading(false)
                 alert("Booking created!");
                 window.location.href = "/bookings";
@@ -106,6 +120,62 @@ const BookingCreate: React.FC = () => {
             alert("Failed to create booking");
         }
     };
+    // Lead conversion: link the new booking to the lead, then go back to it
+    const linkLeadToBooking = async (bookingId: string) => {
+        try {
+            await customerApi.post(`/leads/${leadParam}/convert/`, { booking_id: bookingId });
+            alert("Booking created and lead converted");
+            window.location.href = `/leads?open=${leadParam}`;
+        } catch (err: any) {
+            console.error(err);
+            const msg = err?.response?.data?.detail || err?.serverMessage || "Unknown error";
+            alert(`Booking created, but the lead could not be linked: ${msg}. Open the lead and use Link booking.`);
+            window.location.href = "/bookings";
+        }
+    };
+
+    // Lead conversion: pre-fill items (for the lead's patient) and schedule, once
+    useEffect(() => {
+        if (!leadParam || !customerParam || leadPrefilled.current) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const [lead, patientsRes] = await Promise.all([
+                    customerApi.get<LeadDetail>(`/leads/${leadParam}/`),
+                    customerApi.get("/crm/patients/", { params: { customer: customerParam, page_size: 50 } }),
+                ]);
+                if (cancelled || leadPrefilled.current) return;
+                leadPrefilled.current = true;
+                setLeadInfo(lead);
+                const patients = patientsRes?.results ?? patientsRes?.data ?? [];
+                const list = Array.isArray(patients) ? patients : [];
+                const patient = list.find((p: any) => String(p.id) === String(patientParam)) || list[0];
+                if (patient) {
+                    const rows: ItemRow[] = (lead.items || [])
+                        .filter((i) => i.available && i.product_id != null)
+                        .map((i) => ({
+                            id: Date.now() + Math.random(),
+                            patient,
+                            itemType: i.product_type,
+                            item: { id: i.product_id, name: i.name, price: i.price, offer_price: i.offer_price },
+                            price: String(i.price ?? i.offer_price ?? 0),
+                            offer_price: String(i.offer_price ?? i.price ?? 0),
+                        }));
+                    if (rows.length) setItems((prev) => [...prev, ...rows]);
+                }
+                if (lead.preferred_date && lead.preferred_date >= today) {
+                    setScheduledDate(lead.preferred_date);
+                    if (lead.preferred_time_slot) setScheduledSlot(lead.preferred_time_slot);
+                }
+            } catch (err) {
+                console.error("Failed to load lead for conversion", err);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [leadParam, customerParam, patientParam, today]);
+
     useEffect(() => {
         if (!customerParam) return;
 
@@ -133,6 +203,33 @@ const BookingCreate: React.FC = () => {
                 <Header title="Create Booking" onMenuToggle={() => setSidebarOpen(true)} />
 
                 <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+
+                    {/* ---- Lead conversion banner (only with ?lead=) ---- */}
+                    {leadParam && (
+                        <div className="mb-4 flex flex-col gap-2 rounded-lg border border-[#635bff]/30 bg-[#635bff]/5 px-3 py-2.5 text-sm sm:flex-row sm:items-center">
+                            <div className="flex min-w-0 flex-1 gap-2">
+                                <Target className="mt-0.5 h-4 w-4 shrink-0 text-[#635bff]" aria-hidden />
+                                <div className="min-w-0">
+                                    <div className="break-words font-medium text-gray-900">
+                                        Converting lead {leadInfo?.ref_id || `#${leadParam}`}
+                                        {leadInfo && ` · ${leadInfo.name} · ${prettyMobile(leadInfo.mobile)}`}
+                                    </div>
+                                    {leadInfo && (leadInfo.address_line || leadInfo.city || leadInfo.pincode) && (
+                                        <div className="mt-0.5 break-words text-xs text-gray-600">
+                                            Address on lead: {[leadInfo.address_line, titleCase(leadInfo.city), leadInfo.pincode].filter(Boolean).join(", ")}
+                                            {" "}— pick or add the booking address below.
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                            <a
+                                href={`/leads?open=${leadParam}`}
+                                className="self-start text-sm font-medium text-[#635bff] hover:underline sm:self-auto"
+                            >
+                                Cancel
+                            </a>
+                        </div>
+                    )}
 
                     {/* ---- Tab Buttons ---- */}
                     <div className="flex flex-wrap gap-2 mb-6">

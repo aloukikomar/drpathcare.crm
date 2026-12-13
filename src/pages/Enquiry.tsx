@@ -5,12 +5,44 @@ import DataTable from "../components/DataTable";
 import FormDrawer from "../components/FormDrawer";
 import EnquiryToCustomerDrawer from "../components/drawer/EnquiryToCustomerDrawer";
 
-import { Pencil, PhoneOutgoing, UserPlus } from "lucide-react";
+import { Pencil, PhoneOutgoing, Target, UserPlus } from "lucide-react";
 import { customerApi } from "../api/axios";
+import { useNavigate } from "react-router-dom";
+import LeadDialog, { BTN_SECONDARY } from "../components/leads/LeadDialog";
+import DuplicateLeadBanner from "../components/leads/DuplicateLeadBanner";
+import {
+  canAccessLeads,
+  duplicateFromError,
+  errorMessage,
+  getStoredUser,
+  type DuplicateError,
+  type LeadDetail,
+} from "../utils/leads";
 
 const Enquiry: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const navigate = useNavigate();
+
+  // Leads (sales roles only): "Create lead" / "Open lead" row action
+  const leadsAllowed = canAccessLeads(getStoredUser());
+  const [leadBusyId, setLeadBusyId] = useState<number | null>(null);
+  const [leadDup, setLeadDup] = useState<DuplicateError | null>(null);
+  const handleCreateLead = async (row: any) => {
+    if (leadBusyId) return;
+    setLeadBusyId(row.id);
+    try {
+      const lead = await customerApi.post<LeadDetail>("/leads/from-enquiry/", { enquiry_id: row.id });
+      setReloadKey((prev) => prev + 1);
+      navigate(`/leads?open=${lead.id}`);
+    } catch (err: any) {
+      const dup = duplicateFromError(err);
+      if (dup) setLeadDup(dup);
+      else alert("Failed to create lead: " + errorMessage(err, "server error"));
+    } finally {
+      setLeadBusyId(null);
+    }
+  };
 
   // Drawer: Update enquiry status
   const [editDrawer, setEditDrawer] = useState<{
@@ -144,6 +176,22 @@ const Enquiry: React.FC = () => {
             <Pencil className="w-5 h-5 text-gray-600" />
           </button>
 
+          {/* Create lead / Open lead (sales roles only) */}
+          {leadsAllowed && (
+            <button
+              className="p-1 rounded hover:bg-gray-100 disabled:opacity-40"
+              title={row.lead_id ? "Open lead" : "Create lead"}
+              aria-label={row.lead_id ? "Open lead" : "Create lead"}
+              disabled={leadBusyId === row.id}
+              onClick={() => {
+                if (row.lead_id) navigate(`/leads?open=${row.lead_id}`);
+                else handleCreateLead(row);
+              }}
+            >
+              <Target className={`w-5 h-5 ${row.lead_id ? "text-[#635bff]" : "text-emerald-600"}`} />
+            </button>
+          )}
+
           {/* Convert or Go to Booking */}
           <button
             className="p-1 rounded hover:bg-gray-100"
@@ -215,6 +263,29 @@ const Enquiry: React.FC = () => {
           setReloadKey((prev) => prev + 1);
         }}
       />
+
+      {/* --------------------- LEAD DUPLICATE (409) --------------------- */}
+      <LeadDialog
+        open={!!leadDup}
+        title="Lead not created"
+        onClose={() => setLeadDup(null)}
+        footer={
+          <button type="button" className={BTN_SECONDARY} onClick={() => setLeadDup(null)}>
+            Close
+          </button>
+        }
+      >
+        {leadDup && (
+          <DuplicateLeadBanner
+            existing={leadDup.existing}
+            title={leadDup.detail || "An open lead already exists for this mobile."}
+            onOpen={(id) => {
+              setLeadDup(null);
+              navigate(`/leads?open=${id}`);
+            }}
+          />
+        )}
+      </LeadDialog>
 
       {/* --------------------- CONVERT → CUSTOMER DRAWER --------------------- */}
       <EnquiryToCustomerDrawer
