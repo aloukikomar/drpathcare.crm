@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ArrowRightLeft,
+  CalendarCheck,
   CalendarClock,
   ClipboardCheck,
   History,
@@ -41,6 +42,7 @@ const ACTION_STYLES: Record<string, ActionStyle> = {
   update_discounts: { label: "Discount updated", icon: PencilLine, tone: "bg-indigo-100 text-indigo-700" },
   reschedule: { label: "Rescheduled", icon: CalendarClock, tone: "bg-orange-100 text-orange-700" },
   update_schedule: { label: "Rescheduled", icon: CalendarClock, tone: "bg-orange-100 text-orange-700" },
+  update_follow_up: { label: "Follow-up date changed", icon: CalendarCheck, tone: "bg-sky-100 text-sky-700" },
   cancel: { label: "Cancelled", icon: XCircle, tone: "bg-red-100 text-red-700" },
 };
 

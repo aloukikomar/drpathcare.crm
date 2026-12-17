@@ -49,7 +49,11 @@ type ChartsResponse = {
   by_team: AgentRow[];
   unassigned: Bucket | null;
   trend: { granularity: Gran; points: TrendPoint[]; scheduled_only: number };
+  /** echoed back when `date_basis` was sent (newer backend) */
+  date_basis?: DateBasis;
 };
+/** "created" = by booking date, "scheduled" = by visit date */
+export type DateBasis = "created" | "scheduled";
 // Recharts needs flat keys: c_<status> = count, a_<status> = amount
 type Flat = Record<string, any>;
 
@@ -194,6 +198,8 @@ type Props = {
   showAgentView?: boolean;
   /** "By team" (per Team Lead) — only above Team Lead level */
   showTeamView?: boolean;
+  /** Optional: count bookings by booking date or visit date (sent as `date_basis`). */
+  dateBasis?: DateBasis;
 };
 
 const BookingsChartCard: React.FC<Props> = ({
@@ -203,6 +209,7 @@ const BookingsChartCard: React.FC<Props> = ({
   ready,
   showAgentView = true,
   showTeamView = false,
+  dateBasis,
 }) => {
   const narrow = useIsNarrow();
   const [pickedMode, setMode] = useState<Mode>("agents");
@@ -228,7 +235,14 @@ const BookingsChartCard: React.FC<Props> = ({
     setLoading(true);
     setError(null);
     customerApi
-      .get("/crm/dashboard/charts/", { params: { date_from: dateFrom, date_to: dateTo, ...staffParams } })
+      .get("/crm/dashboard/charts/", {
+        params: {
+          date_from: dateFrom,
+          date_to: dateTo,
+          ...staffParams,
+          ...(dateBasis ? { date_basis: dateBasis } : {}),
+        },
+      })
       .then((res: any) => {
         if (id === req.current) setData(res as ChartsResponse);
       })
@@ -241,7 +255,7 @@ const BookingsChartCard: React.FC<Props> = ({
       .finally(() => {
         if (id === req.current) setLoading(false);
       });
-  }, [ready, dateFrom, dateTo, staffParams]);
+  }, [ready, dateFrom, dateTo, staffParams, dateBasis]);
 
   const statuses = useMemo(() => data?.statuses ?? [], [data]);
 
@@ -268,7 +282,9 @@ const BookingsChartCard: React.FC<Props> = ({
   const totalBookings = agentRows.reduce((s, r) => s + r.total, 0);
   const totalValue = agentRows.reduce((s, r) => s + r.amount, 0);
   const createdInRange = points.reduce((s, p) => s + p.total, 0);
-  const scheduledOnly = data?.trend.scheduled_only ?? 0;
+  // newer backend echoes date_basis; an older one ignores it (legacy "created" wording + note)
+  const basis: DateBasis | undefined = dateBasis && data?.date_basis ? data.date_basis : undefined;
+  const scheduledOnly = basis ? 0 : data?.trend.scheduled_only ?? 0;
 
   const barStatuses = statuses.filter((s) => !hiddenInBars.has(s));
   const lineStatuses = statuses.filter((s) => !hiddenInTrend.has(s));
@@ -319,7 +335,7 @@ const BookingsChartCard: React.FC<Props> = ({
               </>
             ) : (
               <>
-                {nf(createdInRange)} created · per {gran}
+                {nf(createdInRange)} {basis === "scheduled" ? "visits" : basis === "created" ? "booked" : "created"} · per {gran}
                 {scheduledOnly > 0 && (
                   <span className="text-gray-400">
                     {" "}

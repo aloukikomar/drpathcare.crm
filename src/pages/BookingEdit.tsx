@@ -442,6 +442,8 @@ const BookingEdit: React.FC = () => {
                                 onBack={goBack}
                                 onContinue={goNext}
                                 onOpenTestsDrawer={() => setDrawerTests(true)}
+                                originalScheduledDate={originalBooking?.scheduled_date ?? null}
+                                storedFollowUpDate={originalBooking?.follow_up_date ?? null}
                             />
                         )}
 
@@ -539,6 +541,8 @@ const BookingEdit: React.FC = () => {
                 onClose={() => setDrawerEdit({ open: false, id: null, row: null })}
                 bookingId={drawerEdit.id}
                 currentStatus={drawerEdit.row?.status}
+                followUpDate={drawerEdit.row?.follow_up_date ?? null}
+                scheduledDate={drawerEdit.row?.scheduled_date ?? null}
                 onSuccess={() => window.location.reload()}
             />
 

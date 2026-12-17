@@ -35,6 +35,8 @@ type ApiListResponse<T> = ApiPaginated<T> | T[] | { data?: T[]; total?: number |
 export type DataTableProps<T = any> = {
   // ✅ NEW
   showDateRange?: boolean;
+  /** Opt-in: grey out the date-range button (still clickable) with this tooltip, e.g. when another filter overrides it. */
+  dateRangeMutedHint?: string;
   dateFromParam?: string;
   dateToParam?: string;
   scroll_y?: boolean;
@@ -116,6 +118,7 @@ export type DataTableProps<T = any> = {
 export default function DataTable<T = any>({
   // ✅ NEW
   showDateRange = false,
+  dateRangeMutedHint,
   dateFromParam = "date_from",
   dateToParam = "date_to",
 
@@ -476,9 +479,9 @@ export default function DataTable<T = any>({
                 <div>
                   <button
                     onClick={() => setShowCalendar((v) => !v)}
-                    title={compact ? `Date range: ${formatRangeLabel()}` : undefined}
+                    title={dateRangeMutedHint || (compact ? `Date range: ${formatRangeLabel()}` : undefined)}
                     className={compact
-                      ? "w-full sm:w-auto h-9 px-3 border rounded-md text-sm flex items-center gap-2 bg-white hover:bg-gray-50 min-w-0"
+                      ? `w-full sm:w-auto h-9 px-3 border rounded-md text-sm flex items-center gap-2 bg-white hover:bg-gray-50 min-w-0${dateRangeMutedHint ? " opacity-50 line-through decoration-gray-400" : ""}`
                       : `
                           w-full sm:w-auto
                           px-3 py-2

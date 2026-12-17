@@ -4,7 +4,6 @@ import Sidebar from "../components/Sidebar";
 import CustomerAddressDrawer from "../components/CustomerAddressDrawer";
 import PatientTestsDrawer from "../components/PatientTestsDrawer";
 import { customerApi } from "../api/axios";
-import { TIME_SLOTS, isSlotExpired } from "../utils/timeSlots";
 import { useSearchParams } from "react-router-dom";
 import { useEffect } from "react";
 

@@ -11,7 +11,7 @@ import {
 import Header from "../components/Header";
 import Sidebar from "../components/Sidebar";
 import StatsWidget from "../components/StatsWidget";
-import BookingsChartCard from "../components/BookingsChartCard";
+import BookingsChartCard, { type DateBasis } from "../components/BookingsChartCard";
 import StaffFilterControls from "../components/StaffFilterControls";
 import { useStaffFilter } from "../hooks/useStaffFilter";
 import { customerApi } from "../api/axios";
@@ -68,6 +68,9 @@ const Dashboard: React.FC = () => {
     { startDate: today, endDate: today, key: "selection" },
   ]);
   const [appliedRange, setAppliedRange] = useState<DateRange>(range[0]);
+
+  // "Count by" toggle: drives the Booking Status pie and the bookings chart
+  const [dateBasis, setDateBasis] = useState<DateBasis>("created");
 
   const [activities, setActivities] = useState<any[]>([]);
   const [loadingActivity, setLoadingActivity] = useState(false);
@@ -175,8 +178,11 @@ const Dashboard: React.FC = () => {
   /* ----------------------------------
      Pie data
   ---------------------------------- */
+  // by_date (newer backend) splits by booking date / visit date; else the legacy mixed values
+  const byDate = data?.by_date?.created && data?.by_date?.scheduled ? data.by_date : null;
+  const pieSource = byDate ? byDate[dateBasis]?.booking_status_pie : data?.booking_status_pie;
   const pieData: PieRow[] = (
-    Array.isArray(data?.booking_status_pie) ? data.booking_status_pie : []
+    Array.isArray(pieSource) ? pieSource : []
   ).map((r: any) => ({
     status: String(r?.status ?? "unknown"),
     count: toNum(r?.count),
@@ -231,25 +237,38 @@ const Dashboard: React.FC = () => {
   /* ----------------------------------
      Stats cards (same set for every role)
   ---------------------------------- */
+  const splitRows = (pick: (b: any) => string) =>
+    byDate
+      ? [
+          { label: "By booking date", value: pick(byDate.created) },
+          { label: "By visit date", value: pick(byDate.scheduled) },
+        ]
+      : undefined;
+  const fmtCount = (x: unknown) => toNum(x).toLocaleString("en-IN");
+
   const stats = [
     {
       title: "Completed Revenue",
       value: formatINR(data?.revenue?.completed),
+      rows: splitRows((b) => formatINR(b?.revenue?.completed)),
       icon: IndianRupee,
     },
     {
       title: "Potential Revenue",
       value: formatINR(data?.revenue?.potential),
+      rows: splitRows((b) => formatINR(b?.revenue?.potential)),
       icon: IndianRupee,
     },
     {
       title: "Total Bookings",
-      value: toNum(data?.total_bookings).toLocaleString("en-IN"),
+      value: fmtCount(data?.total_bookings),
+      rows: splitRows((b) => fmtCount(b?.total_bookings)),
       icon: Calendar,
     },
     {
       title: "Pending Enquiries",
-      value: toNum(data?.pending_enquiries).toLocaleString("en-IN"),
+      value: fmtCount(data?.pending_enquiries),
+      caption: "Received in this period",
       icon: MessageSquare,
     },
     // Total Incentive is hidden until incentives are in use (the backend still
@@ -351,6 +370,11 @@ const Dashboard: React.FC = () => {
               {formatRangeLabel(appliedRange)}
             </span>
             {loading && <span className="text-xs text-gray-400">Loading…</span>}
+            {byDate && (
+              <span className="basis-full text-xs text-gray-500">
+                Booking date = day the booking was made · Visit date = scheduled home-collection day
+              </span>
+            )}
           </div>
 
           {error && (
@@ -366,8 +390,41 @@ const Dashboard: React.FC = () => {
             ))}
           </div>
 
+          {/* COUNT BY: booking date | visit date (chart + pie) */}
+          {/* hidden only when an older backend answered without by_date */}
+          <div className={`mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5${data && !byDate ? " hidden" : ""}`}>
+            <span id="count-by-label" className="text-sm font-medium text-gray-700">Count by:</span>
+            <div
+              role="radiogroup"
+              aria-labelledby="count-by-label"
+              className="inline-flex rounded-md border bg-white p-0.5 text-sm"
+            >
+              {([
+                { value: "created", label: "Booking date" },
+                { value: "scheduled", label: "Visit date" },
+              ] as { value: DateBasis; label: string }[]).map((o) => {
+                const active = dateBasis === o.value;
+                return (
+                  <button
+                    key={o.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setDateBasis(o.value)}
+                    className={`whitespace-nowrap rounded px-3 py-1.5 font-medium transition-colors ${
+                      active ? "bg-[#635bff] text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
+                    }`}
+                  >
+                    {o.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* BOOKINGS CHART (trend / by agent) */}
           <BookingsChartCard
+            dateBasis={dateBasis}
             ready={staffReady}
             dateFrom={formatDate(appliedRange.startDate)}
             dateTo={formatDate(appliedRange.endDate)}
@@ -384,7 +441,14 @@ const Dashboard: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-3">
             {/* PIE */}
             <div className="bg-white p-6 rounded-lg border">
-              <h3 className="text-lg font-semibold mb-4">Booking Status</h3>
+              <h3 className="text-lg font-semibold mb-4">
+                Booking Status
+                {byDate && (
+                  <span className="font-normal text-gray-500">
+                    {" "}· by {dateBasis === "created" ? "booking date" : "visit date"}
+                  </span>
+                )}
+              </h3>
 
               {pieData.length ? (
                 <div className="h-64">

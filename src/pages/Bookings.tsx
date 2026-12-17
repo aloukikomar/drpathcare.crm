@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Hash as HashIcon, Users as UsersIcon, UserRound as UserRoundIcon, MapPin as MapPinIcon, Activity as ActivityIcon, CreditCard as CreditCardIcon, IndianRupee as IndianRupeeIcon, CalendarPlus as CalendarPlusIcon, Clock as ClockIcon, Zap as ZapIcon } from "lucide-react";
+import { Hash as HashIcon, Users as UsersIcon, UserRound as UserRoundIcon, MapPin as MapPinIcon, Activity as ActivityIcon, CreditCard as CreditCardIcon, IndianRupee as IndianRupeeIcon, CalendarPlus as CalendarPlusIcon, Clock as ClockIcon, Zap as ZapIcon, CalendarCheck as CalendarCheckIcon } from "lucide-react";
 import UserAvatar, { AgentStack } from "../components/UserAvatar";
 import RowActionsMenu, { type RowAction } from "../components/RowActionsMenu";
 import BookingHistoryItem from "../components/BookingHistoryItem";
@@ -19,7 +19,17 @@ import { CommunicationDrawer } from "../components/drawer/CommunicationDrawer"
 import StaffFilterControls from "../components/StaffFilterControls";
 import { useStaffFilter } from "../hooks/useStaffFilter";
 import BookingBulkActionDrawer, { BULK_MAX_IDS } from "../components/BookingBulkActionDrawer";
+import { fmtDayMonth, isNotCollected } from "../utils/followUp";
+import { localDateStr } from "../utils/timeSlots";
 
+
+type DateField = "all" | "follow_up" | "created" | "scheduled";
+const DATE_TABS: { key: DateField; label: string; hint: string }[] = [
+  { key: "all", label: "All", hint: "Created, pickup or follow-up date in the selected range" },
+  { key: "follow_up", label: "Follow-up", hint: "Follow-up call date in the selected range" },
+  { key: "created", label: "Created on", hint: "Booking made in the selected range" },
+  { key: "scheduled", label: "Pickup on", hint: "Home collection (visit) date in the selected range" },
+];
 
 const BookingsPage: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -28,8 +38,13 @@ const BookingsPage: React.FC = () => {
   // filter panel is editing. Only Apply copies the draft into `filters`.
   const [filters, setFilters] = useState<Record<string, any>>({});
   const [draftFilters, setDraftFilters] = useState<Record<string, any>>({});
-  const FILTER_KEYS = ["status", "payment_status", "state", "city"];
+  const FILTER_KEYS = ["status", "payment_status", "state", "city", "follow_up"];
+  const followUpOn = !!filters.follow_up;
   const activeFilterCount = FILTER_KEYS.filter((k) => filters[k]).length;
+
+  // Date tabs: which booking date the toolbar date range applies to (like Leads' tabs).
+  const [dateField, setDateField] = useState<DateField>("all");
+  const dateFieldParams = dateField === "all" ? {} : { date_field: dateField };
 
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -54,7 +69,7 @@ const BookingsPage: React.FC = () => {
     try {
       // Construct params using existing active filters + staff filter + selected download range
       const params = new URLSearchParams();
-      Object.entries({ ...filters, ...staff.staffParams }).forEach(([k, v]) => {
+      Object.entries({ ...filters, ...staff.staffParams, ...dateFieldParams }).forEach(([k, v]) => {
         if (v !== undefined && v !== null && v !== "") params.append(k, String(v));
       });
       params.set("date_from", downloadDates.from || "");
@@ -242,6 +257,66 @@ const BookingsPage: React.FC = () => {
 
   }
 
+  // The table's exact query (dates, staff, status, payment, search…), so the
+  // tab counts and location option counts match what the list shows.
+  const [tableQuery, setTableQuery] = useState<Record<string, any> | null>(null);
+  // ---- Date tab counts: same query as the table, minus paging/ordering/date_field ----
+  const [dateCounts, setDateCounts] = useState<Record<DateField, number> | null>(null);
+  const dateCountsKey = tableQuery
+    ? JSON.stringify(
+        Object.fromEntries(
+          Object.entries(tableQuery)
+            .filter(([k, v]) => !["page", "page_size", "ordering", "reloadKey", "date_field"].includes(k)
+              && v !== undefined && v !== null && v !== "")
+            .sort(([a], [b]) => a.localeCompare(b)),
+        ),
+      )
+    : null;
+  useEffect(() => {
+    if (dateCountsKey === null) return;
+    let cancelled = false;
+    customerApi
+      .get("/bookings-list/date-counts/", { params: JSON.parse(dateCountsKey) })
+      .then((res: any) => { if (!cancelled) setDateCounts(res || null); })
+      .catch(() => { if (!cancelled) setDateCounts(null); });
+    return () => { cancelled = true; };
+  }, [dateCountsKey]);
+
+  const dateTabStrip = (
+    <div className="mb-2 max-w-full overflow-x-auto">
+      <div role="tablist" aria-label="Booking date" className="inline-flex min-w-max gap-1 whitespace-nowrap border-b border-gray-200">
+        {DATE_TABS.map((t) => {
+          const active = dateField === t.key;
+          const count = dateCounts ? dateCounts[t.key] : null;
+          return (
+            <button
+              key={t.key}
+              role="tab"
+              type="button"
+              aria-selected={active}
+              title={t.hint}
+              onClick={() => { setDateField(t.key); setSelectedIds([]); }}
+              className={`relative -mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm ${
+                active ? "border-[#635bff] font-semibold text-[#635bff]" : "border-transparent text-gray-600 hover:text-gray-900"
+              }`}
+            >
+              {t.label}
+              {count != null && (
+                <span
+                  className={`min-w-[1.25rem] rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 tabular-nums ${
+                    active ? "bg-[#635bff]/10 text-[#635bff]" : "bg-gray-100 text-gray-600"
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   // ---- Address filters (state / city): options come from bookings this user can see ----
   type LocationOptions = {
     states: { state: string; count: number }[];
@@ -250,16 +325,15 @@ const BookingsPage: React.FC = () => {
   const [locations, setLocations] = useState<LocationOptions>({ states: [], cities: [] });
   // The table's exact query (dates, staff, status, payment, search…), so the
   // option counts match what the list shows when an option is picked.
-  const [tableQuery, setTableQuery] = useState<Record<string, any> | null>(null);
   const locationQueryKey = tableQuery
     ? JSON.stringify(
         Object.fromEntries(
           Object.entries(tableQuery)
-            .filter(([k, v]) => !["page", "page_size", "ordering", "reloadKey", "state", "city", "status", "payment_status"].includes(k)
+            .filter(([k, v]) => !["page", "page_size", "ordering", "reloadKey", "state", "city", "status", "payment_status", "follow_up"].includes(k)
               && v !== undefined && v !== null && v !== "")
-            // status / payment come from the panel while it's open (draft), else from the applied filters
+            // status / payment / follow-up come from the panel while it's open (draft), else from the applied filters
             .concat(
-              (["status", "payment_status"] as const)
+              (["status", "payment_status", "follow_up"] as const)
                 .map((k) => [k, (filterModalOpen ? draftFilters : filters)[k]] as [string, any])
                 .filter(([, v]) => v),
             )
@@ -526,6 +600,35 @@ const BookingsPage: React.FC = () => {
       ),
     },
     {
+      key: "follow_up_date",
+      icon: CalendarCheckIcon,
+      orderKey: "follow_up_date",
+      label: "Follow-up",
+      sort_allowed: true,
+      render: (row: any) => {
+        const d: string | null = row.follow_up_date || null;
+        if (!d) return <span className="text-gray-400">—</span>;
+        const open = isNotCollected(String(row.status || "").toLowerCase());
+        const today = localDateStr();
+        if (open && d === today) {
+          return (
+            <span className="inline-block whitespace-nowrap rounded-full border border-amber-200 bg-amber-100 px-2 py-0.5 text-xs font-medium leading-4 text-amber-800" title={d}>
+              Today
+            </span>
+          );
+        }
+        const overdue = open && d < today;
+        return (
+          <span
+            className={`whitespace-nowrap tabular-nums ${overdue ? "font-medium text-red-600" : "text-gray-500"}`}
+            title={overdue ? `Overdue (${d})` : d}
+          >
+            {fmtDayMonth(d)}
+          </span>
+        );
+      },
+    },
+    {
       key: "actions",
       icon: ZapIcon,
       label: "Actions",
@@ -601,6 +704,7 @@ const BookingsPage: React.FC = () => {
             onDownloadClick={() => setDownloadModalOpen(true)}
             showAdd
             showDateRange
+            dateRangeMutedHint={followUpOn ? "Date range is ignored while the Follow-up filter is on" : undefined}
             onRowClick={(row) => {
               window.location.href = `/bookings/${row.id}/edit`;
             }}
@@ -612,7 +716,9 @@ const BookingsPage: React.FC = () => {
             bordered
             dense
             headerVariant="brand"
-            extraParams={{ ...filters, ...staff.staffParams, reloadKey }}
+            extraParams={{ ...filters, ...staff.staffParams, ...dateFieldParams, reloadKey }}
+            resetPageKey={dateField}
+            aboveTable={dateTabStrip}
             ready={staff.ready}
             compact
             scrollAreaClassName="max-h-[68vh] lg:max-h-none lg:h-[max(16rem,calc(100dvh-15.5rem))] xl:h-[max(16rem,calc(100dvh-11rem))]"
@@ -621,6 +727,12 @@ const BookingsPage: React.FC = () => {
             selectedIds={selectedIds}
             onSelectionChange={(ids) => setSelectedIds(ids)}
             toolbarExtra={
+              <>
+              {followUpOn && (
+                <span className="inline-flex h-9 items-center whitespace-nowrap rounded-md border border-amber-200 bg-amber-50 px-2.5 text-xs font-medium text-amber-800">
+                  Follow-up filter on
+                </span>
+              )}
               <StaffFilterControls
                 staffOpts={staff.staffOpts}
                 staffId={staff.staffId}
@@ -632,6 +744,7 @@ const BookingsPage: React.FC = () => {
                 selectClassName="w-full sm:w-44"
                 compact
               />
+              </>
             }
             footerStart={
               selectedIds.length > 0 && (
@@ -725,6 +838,31 @@ const BookingsPage: React.FC = () => {
                     <option value="success">Paid</option>
                     <option value="failed">Failed</option>
                   </select>
+                </div>
+
+                {/* FOLLOW-UP FILTER */}
+                <div className="mb-6">
+                  <label className="block mb-1 text-sm font-medium">
+                    Follow-up
+                  </label>
+                  <select
+                    className="w-full border px-3 py-2 rounded"
+                    value={draftFilters.follow_up || ""}
+                    onChange={(e) =>
+                      setDraftFilters((prev) => ({
+                        ...prev,
+                        follow_up: e.target.value || undefined,
+                      }))
+                    }
+                  >
+                    <option value="">All</option>
+                    <option value="today">Due today</option>
+                    <option value="tomorrow">Due tomorrow</option>
+                    <option value="overdue">Overdue (last 7 days)</option>
+                  </select>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Only bookings not yet collected. Date range is ignored while this is set.
+                  </p>
                 </div>
 
                 {/* ADDRESS FILTERS: STATE + CITY */}
@@ -858,6 +996,8 @@ const BookingsPage: React.FC = () => {
         onClose={() => setDrawerEdit({ open: false, id: null, row: null })}
         bookingId={drawerEdit.id}
         currentStatus={drawerEdit.row?.status}
+        followUpDate={drawerEdit.row?.follow_up_date ?? null}
+        scheduledDate={drawerEdit.row?.scheduled_date ?? null}
         onSuccess={() => setReloadKey(Date.now())}
       />
 
@@ -909,6 +1049,11 @@ const BookingsPage: React.FC = () => {
             <p className="text-xs text-gray-500 mb-4">
               The report will be generated in the background and sent to your registered email.
             </p>
+            {followUpOn && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mb-4">
+                Follow-up filter is on: the export uses it and ignores the dates below.
+              </p>
+            )}
 
             <div className="space-y-4">
               <div>

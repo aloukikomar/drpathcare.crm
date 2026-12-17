@@ -1,5 +1,7 @@
 import React from "react";
-import { TIME_SLOTS, isSlotExpired } from "../../utils/timeSlots";
+import { isSlotStarted, localDateStr } from "../../utils/timeSlots";
+import { useTimeSlots } from "../../hooks/useTimeSlots";
+import { defaultFollowUp, fmtDayMonth } from "../../utils/followUp";
 import { Trash } from "lucide-react";
 
 interface ItemRow {
@@ -27,6 +29,10 @@ interface Props {
   onContinue: () => void;
 
   onOpenTestsDrawer: () => void;
+
+  /** Edit page only: the booking's saved visit date and follow-up date. */
+  originalScheduledDate?: string | null;
+  storedFollowUpDate?: string | null;
 }
 
 const BookingDetailsSection: React.FC<Props> = ({
@@ -43,8 +49,21 @@ const BookingDetailsSection: React.FC<Props> = ({
   onBack,
   onContinue,
   onOpenTestsDrawer,
+  originalScheduledDate,
+  storedFollowUpDate,
 }) => {
-  const today = new Date().toISOString().split("T")[0];
+  const today = localDateStr();
+  const { slots, loading: slotsLoading } = useTimeSlots();
+  const slotMissing = !!scheduledSlot && !slots.some((s) => s.label === scheduledSlot);
+
+  // Follow-up hint: stored value while the visit date is unchanged (edit page), else the default rule.
+  const useStoredFollowUp =
+    !!storedFollowUpDate && !!originalScheduledDate && scheduledDate === originalScheduledDate;
+  const followUpDate = scheduledDate
+    ? useStoredFollowUp
+      ? storedFollowUpDate
+      : defaultFollowUp(scheduledDate)
+    : null;
   const [duplicateMessage, setDuplicateMessage] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -142,6 +161,16 @@ const BookingDetailsSection: React.FC<Props> = ({
               }}
               className="border px-3 py-2 rounded w-full"
             />
+            {followUpDate && (
+              <p className="text-xs text-gray-500">
+                Follow-up call: {fmtDayMonth(followUpDate)}{" "}
+                {useStoredFollowUp
+                  ? "(moves automatically when the visit date changes)"
+                  : followUpDate === scheduledDate
+                    ? "(visit day)"
+                    : "(day before visit)"}
+              </p>
+            )}
           </div>
 
           {/* TIME SLOT */}
@@ -152,14 +181,14 @@ const BookingDetailsSection: React.FC<Props> = ({
               onChange={(e) => setScheduledSlot(e.target.value)}
               className="border px-3 py-2 rounded w-full"
             >
-              <option value="">Select Slot</option>
-              {TIME_SLOTS.map((slot) => {
-                const expired =
-                  scheduledDate === today ? isSlotExpired(slot) : false;
+              <option value="">{slotsLoading ? "Loading slots…" : "Select Slot"}</option>
+              {slotMissing && <option value={scheduledSlot}>{scheduledSlot}</option>}
+              {slots.map((slot) => {
+                const expired = isSlotStarted(slot.start_time, scheduledDate);
 
                 return (
-                  <option key={slot} value={slot} disabled={expired}>
-                    {slot} {expired ? "(Unavailable)" : ""}
+                  <option key={slot.label} value={slot.label} disabled={expired}>
+                    {slot.label} {expired ? "(Unavailable)" : ""}
                   </option>
                 );
               })}

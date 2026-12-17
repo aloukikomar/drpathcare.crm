@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "react-toastify";
 import { ChevronDown, Info, UserCheck, X } from "lucide-react";
 import { customerApi } from "../../api/axios";
-import { TIME_SLOTS } from "../../utils/timeSlots";
+import { isSlotStarted } from "../../utils/timeSlots";
+import { useTimeSlots } from "../../hooks/useTimeSlots";
 import {
   GENDER_OPTIONS,
   INPUT_CLS,
@@ -135,6 +136,7 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
 
   const initial = useMemo(() => fromLead(lead), [lead]);
   const [form, setForm] = useState<FormState>(initial);
+  const { slots: timeSlots } = useTimeSlots();
   const [owner, setOwner] = useState<StaffRef | null>(
     me?.id ? { id: Number(me.id), name: String(me.name || "Me"), role: roleNameOf(me) || null } : null,
   );
@@ -489,14 +491,18 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
                 onChange={(e) => set("preferred_time_slot", e.target.value)}
               >
                 <option value="">Any time</option>
-                {form.preferred_time_slot && !TIME_SLOTS.includes(form.preferred_time_slot) && (
-                  <option value={form.preferred_time_slot}>{form.preferred_time_slot}</option>
-                )}
-                {TIME_SLOTS.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
+                {form.preferred_time_slot &&
+                  !timeSlots.some((s) => s.label === form.preferred_time_slot) && (
+                    <option value={form.preferred_time_slot}>{form.preferred_time_slot}</option>
+                  )}
+                {timeSlots.map((s) => {
+                  const started = isSlotStarted(s.start_time, form.preferred_date);
+                  return (
+                    <option key={s.label} value={s.label} disabled={started}>
+                      {s.label} {started ? "(Unavailable)" : ""}
+                    </option>
+                  );
+                })}
               </select>
             </Field>
           </div>

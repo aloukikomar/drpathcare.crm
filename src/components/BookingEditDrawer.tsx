@@ -3,6 +3,8 @@ import { User2, X } from "lucide-react";
 import { customerApi } from "../api/axios";
 import UserAvatar, { type AgentStackPerson } from "./UserAvatar";
 import { useNavigate } from "react-router-dom";
+import { fmtDayMonth, isNotCollected } from "../utils/followUp";
+import { localDateStr } from "../utils/timeSlots";
 
 
 
@@ -16,7 +18,12 @@ interface BookingEditDrawerProps {
     agentList?: any[];
     /** Everyone on the booking with creator/current markers (API `team`); preferred over agentList. */
     team?: AgentStackPerson[] | null;
+    /** Booking's follow-up date / visit date ("YYYY-MM-DD"), for the Change Follow-up Date action. */
+    followUpDate?: string | null;
+    scheduledDate?: string | null;
 }
+
+const FOLLOW_UP_ACTION = { value: "update_follow_up", label: "Change Follow-up Date" };
 
 const ACTIONS = [
     { value: "update_status", label: "Update Status" },
@@ -36,6 +43,8 @@ export default function BookingEditDrawer({
     onSuccess,
     agentList,
     team,
+    followUpDate,
+    scheduledDate,
 }: BookingEditDrawerProps) {
     const [actionType, setActionType] = useState("");
     const [remarks, setRemarks] = useState("");
@@ -47,6 +56,8 @@ export default function BookingEditDrawer({
     const [docType, setDocType] = useState("other");
     const [file, setFile] = useState<File | null>(null);
     const [paymentProof, setPaymentProof] = useState<File | null>(null);
+    const [newFollowUp, setNewFollowUp] = useState("");
+    const [followUpError, setFollowUpError] = useState("");
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -55,12 +66,15 @@ export default function BookingEditDrawer({
     const [agentResults, setAgentResults] = useState<any[]>([]);
     const [selectedAgent, setSelectedAgent] = useState<any>(null);
     const [searchingAgent, setSearchingAgent] = useState(false);
+    const todayStr = localDateStr();
+    const visitPassed = !!scheduledDate && scheduledDate < todayStr;
     const isSubmitDisabled =
         loading ||
         !actionType ||
         !remarks.trim() ||
         (actionType === "update_status" && !status) ||
-        (actionType === "update_agent" && !selectedAgent);
+        (actionType === "update_agent" && !selectedAgent) ||
+        (actionType === "update_follow_up" && (visitPassed || !newFollowUp));
     const resetDrawerState = () => {
         setActionType("");
         setRemarks("");
@@ -72,6 +86,8 @@ export default function BookingEditDrawer({
         setDocType("other");
         setFile(null);
         setPaymentProof(null);
+        setNewFollowUp("");
+        setFollowUpError("");
 
         setAgentSearch("");
         setAgentResults([]);
@@ -120,8 +136,14 @@ export default function BookingEditDrawer({
         if (!actionType) return setError("Select action type");
         if (!remarks.trim()) return setError("Remarks required");
 
+        if (actionType === "update_follow_up") {
+            if (visitPassed) return setError("Visit date has passed — reschedule first.");
+            if (!newFollowUp) return setError("Select a follow-up date");
+        }
+
         setLoading(true);
         setError("");
+        setFollowUpError("");
 
         try {
             // Upload document
@@ -158,6 +180,7 @@ export default function BookingEditDrawer({
                 const payload: any = { action_type: actionType, remarks };
 
                 if (actionType === "update_status") payload.status = status;
+                if (actionType === "update_follow_up") payload.follow_up_date = newFollowUp;
                 if (actionType === "update_schedule") {
                     payload.scheduled_date = newDate;
                     payload.scheduled_time_slot = newTime;
@@ -181,7 +204,12 @@ export default function BookingEditDrawer({
             onSuccess?.();
             onClose();
         } catch (err: any) {
-            setError(err?.serverMessage || "Update failed");
+            const fu = err?.response?.status === 400 ? err?.response?.data?.follow_up_date : undefined;
+            if (actionType === "update_follow_up" && fu) {
+                setFollowUpError(Array.isArray(fu) ? fu.join(" ") : String(fu));
+            } else {
+                setError(err?.serverMessage || "Update failed");
+            }
         } finally {
             setLoading(false);
         }
@@ -203,7 +231,14 @@ export default function BookingEditDrawer({
         return false
     }
 
-    const getActionOptions = () => {
+    // "Change Follow-up Date" goes wherever "Add Remark" is offered (just before it),
+    // only while the sample isn't collected yet (follow-up = pre-visit call).
+    const getActionOptions = () =>
+        getBaseActionOptions().flatMap((a) =>
+            a.value === "add_remark" && isNotCollected(currentStatus) ? [FOLLOW_UP_ACTION, a] : [a]
+        );
+
+    const getBaseActionOptions = () => {
         const user = localStorage.getItem('user')
 
         if (user) {
@@ -460,6 +495,7 @@ export default function BookingEditDrawer({
                             onChange={(e) => {
                                 setActionType(e.target.value);
                                 setError("");
+                                setFollowUpError("");
                             }}
                             className="w-full border px-3 py-2 rounded"
                         >
@@ -597,6 +633,38 @@ export default function BookingEditDrawer({
                                 />
                             </div>
                         </>
+                    )}
+
+                    {actionType === "update_follow_up" && (
+                        <div className="mb-4">
+                            <p className="text-sm text-gray-600 mb-2">
+                                Current: <span className="font-medium text-gray-900">{fmtDayMonth(followUpDate)}</span>
+                                {scheduledDate && <> (visit {fmtDayMonth(scheduledDate)})</>}
+                            </p>
+                            {visitPassed ? (
+                                <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                                    Visit date has passed — reschedule first.
+                                </p>
+                            ) : (
+                                <>
+                                    <label className="block text-sm font-medium mb-1">New Follow-up Date</label>
+                                    <input
+                                        type="date"
+                                        value={newFollowUp}
+                                        min={todayStr}
+                                        max={scheduledDate || undefined}
+                                        onChange={(e) => {
+                                            setNewFollowUp(e.target.value);
+                                            setFollowUpError("");
+                                        }}
+                                        className={`w-full border px-3 py-2 rounded ${followUpError ? "border-red-400" : ""}`}
+                                    />
+                                    {followUpError && (
+                                        <p className="text-red-600 text-sm mt-1">{followUpError}</p>
+                                    )}
+                                </>
+                            )}
+                        </div>
                     )}
 
                     {actionType === "update_payment" && (
