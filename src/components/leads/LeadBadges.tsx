@@ -44,3 +44,15 @@ export function FollowUpChip({ iso, state }: { iso: string | null | undefined; s
     </span>
   );
 }
+
+/** "Created by me" marker (list name line, detail header). Never wraps; the name truncates instead. */
+export function CreatedByMeChip({ className = "" }: { className?: string }) {
+  return (
+    <span
+      className={`inline-block shrink-0 whitespace-nowrap rounded-full border border-[#635bff]/20 bg-[#635bff]/10 px-1.5 text-[10px] font-medium leading-4 text-[#635bff] ${className}`}
+      title="You created this lead"
+    >
+      Created by me
+    </span>
+  );
+}

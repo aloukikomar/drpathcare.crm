@@ -278,7 +278,7 @@ const Enquiry: React.FC = () => {
         {leadDup && (
           <DuplicateLeadBanner
             existing={leadDup.existing}
-            title={leadDup.detail || "An open lead already exists for this mobile."}
+            context={leadDup.code === "enquiry_already_converted" ? "enquiry" : "lead"}
             onOpen={(id) => {
               setLeadDup(null);
               navigate(`/leads?open=${id}`);

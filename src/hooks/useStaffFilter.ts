@@ -3,7 +3,7 @@ import { customerApi } from "../api/axios";
 import type { StaffSelectOption } from "../components/StaffSelect";
 
 /* ----------------------------------
-   Shared staff filter (Dashboard, Bookings)
+   Shared staff filter (Dashboard, Bookings, Leads with ?for=leads)
    Source: GET /crm/dashboard/staff-options/
 ---------------------------------- */
 
@@ -26,7 +26,14 @@ const toNum = (x: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-export const parseStaffOptions = (res: any): {
+/** Leads mode: "All" = everything the viewer can see (own + team), no staff params. */
+export const ALL_LEADS: StaffSelectOption = {
+  id: null,
+  name: "All leads",
+  has_team: false,
+};
+
+export const parseStaffOptions = (res: any, forLeads = false): {
   state: StaffOptionsState;
   defaultId: number | null;
   defaultScope: Scope;
@@ -43,7 +50,10 @@ export const parseStaffOptions = (res: any): {
       has_team: !!o.has_team,
     }));
 
-  const options = isViewAll ? [ALL_STAFF, ...opts] : opts;
+  // Leads: every viewer gets an "All" choice and starts on it, because the
+  // staff filter narrows by assignee and would hide leads the viewer created
+  // and handed to someone outside their team.
+  const options = isViewAll ? [ALL_STAFF, ...opts] : forLeads ? [ALL_LEADS, ...opts] : opts;
 
   const rawDefault = res?.default?.staff_id;
   let defaultId: number | null =
@@ -51,8 +61,10 @@ export const parseStaffOptions = (res: any): {
       ? null
       : toNum(rawDefault);
 
-  // non view-all users must have a concrete person selected
-  if (!isViewAll && defaultId === null) {
+  if (forLeads) {
+    defaultId = null;
+  } else if (!isViewAll && defaultId === null) {
+    // non view-all users must have a concrete person selected
     defaultId = opts[0]?.id ?? null;
   }
 
@@ -66,7 +78,8 @@ export const parseStaffOptions = (res: any): {
  * (`staff_id` + `scope`, omitted for "All staff" or when options failed to load).
  * `ready` flips to true once the options request has settled (success or failure).
  */
-export function useStaffFilter() {
+export function useStaffFilter(opts: { for?: "leads" } = {}) {
+  const forLeads = opts.for === "leads";
   const [ready, setReady] = useState(false);
   const [staffOpts, setStaffOpts] = useState<StaffOptionsState | null>(null);
   const [staffId, setStaffId] = useState<number | null>(null);
@@ -76,9 +89,12 @@ export function useStaffFilter() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await customerApi.get("/crm/dashboard/staff-options/");
+        const res = await customerApi.get(
+          "/crm/dashboard/staff-options/",
+          forLeads ? { params: { for: "leads" } } : undefined,
+        );
         if (cancelled) return;
-        const { state, defaultId, defaultScope } = parseStaffOptions(res);
+        const { state, defaultId, defaultScope } = parseStaffOptions(res, forLeads);
         setStaffOpts(state);
         setStaffId(defaultId);
         setScope(defaultScope);
@@ -93,7 +109,7 @@ export function useStaffFilter() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [forLeads]);
 
   const showStaffFilter = !!staffOpts?.canFilter && staffOpts.options.length > 0;
   const selectedOption =

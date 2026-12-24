@@ -13,9 +13,10 @@ export function roleNameOf(user: any): string {
   return typeof r === "object" && r ? String(r.name || "") : "";
 }
 
-// Soft launch: only these user ids see Leads for now (mirrors the backend's
-// LEADS_ALLOWED_USER_IDS_DEFAULT). Empty array = every sales role.
-export const LEADS_ALLOWED_USER_IDS: number[] = [1];
+// Mirrors the backend's LEADS_ALLOWED_USER_IDS_DEFAULT. Empty array = every
+// sales role. To roll back to a restricted launch, list user ids here (and in
+// the backend constant).
+export const LEADS_ALLOWED_USER_IDS: number[] = [];
 
 export function canAccessLeads(user: any): boolean {
   if (!(SALES_ROLES as readonly string[]).includes(roleNameOf(user))) return false;
@@ -24,6 +25,11 @@ export function canAccessLeads(user: any): boolean {
 
 export function canAssignLeads(user: any): boolean {
   return (ASSIGNER_ROLES as readonly string[]).includes(roleNameOf(user));
+}
+
+/** True when `ref` (a created_by / assigned_to) is the logged-in user. */
+export function isMe(ref: { id?: number | null } | null | undefined, user: any = getStoredUser()): boolean {
+  return ref?.id != null && user?.id != null && Number(ref.id) === Number(user.id);
 }
 
 export function getStoredUser(): any {
@@ -248,20 +254,42 @@ export type LeadActivity = {
   created_at: string;
 };
 
+/** Assignee as sent in duplicate payloads: name + role only (never an id or mobile). */
+export type AssigneeRef = { name: string; role: string | null };
+
+/**
+ * The other open lead behind a duplicate block (409 / check-mobile `open_lead`).
+ * `can_view: true` → id, ref_id, status and assignee; `can_view: false` → assignee only.
+ * The customer's name / number are never part of it.
+ */
 export type DuplicateExisting = {
-  id: number | null;
-  ref_id: string | null;
-  name: string;
-  status: LeadStatus;
-  assigned_to: StaffRef | null;
   can_view: boolean;
+  id?: number | null;
+  ref_id?: string | null;
+  status?: LeadStatus | null;
+  assignee?: AssigneeRef | null;
+  /** older payload key for the assignee; read only as a fallback */
+  assigned_to?: AssigneeRef | null;
 };
 
 export type DuplicateError = {
-  code: "duplicate_open_lead" | "enquiry_already_converted";
+  code: "duplicate_lead" | "duplicate_open_lead" | "enquiry_already_converted";
   detail: string;
   existing: DuplicateExisting;
 };
+
+/** A closed lead for the same number that the caller can see (information only). */
+export type PreviousLead = {
+  id: number;
+  ref_id: string | null;
+  status: LeadStatus;
+  assignee?: AssigneeRef | null;
+  assigned_to?: AssigneeRef | null;
+};
+
+/** Assignee of a duplicate / previous lead, whichever key the API used. */
+export const assigneeOf = (x?: { assignee?: AssigneeRef | null; assigned_to?: AssigneeRef | null } | null): AssigneeRef | null =>
+  x?.assignee ?? x?.assigned_to ?? null;
 
 export type LeadSummary = Record<
   "open" | "follow_ups" | "overdue" | "due_today" | "upcoming" | "no_follow_up" | "converted" | "lost" | "all",
@@ -273,7 +301,10 @@ export type CheckMobileResponse = {
   valid: boolean;
   open_lead: DuplicateExisting | null;
   customer: { id: number; name: string; bookings_count: number } | null;
-  closed_leads_count: number;
+  /** closed leads for this number the caller can see, newest first, at most 5 */
+  previous_leads?: PreviousLead[];
+  /** total of those (visible only) */
+  previous_leads_count?: number;
 };
 
 export type AssignableStaff = { id: number; name: string; role: string | null; mobile: string };
@@ -298,7 +329,7 @@ export type Paginated<T> = { count: number; next: string | null; previous: strin
 /** Pull the 409 duplicate payload out of an axios error, if that's what it is. */
 export function duplicateFromError(err: any): DuplicateError | null {
   const data = err?.response?.data;
-  if (err?.response?.status === 409 && data && typeof data === "object" && data.existing) {
+  if (err?.response?.status === 409 && data && typeof data === "object" && data.existing && typeof data.existing === "object") {
     return data as DuplicateError;
   }
   return null;

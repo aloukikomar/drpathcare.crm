@@ -21,6 +21,8 @@ import {
   productKey,
   roleNameOf,
   todayInput,
+  assigneeOf,
+  statusLabel,
   type CheckMobileResponse,
   type DuplicateExisting,
   type LeadDetail,
@@ -101,6 +103,36 @@ const fromLead = (lead: LeadDetail | null): FormState => ({
   remarks: lead?.remarks ?? "",
 });
 
+/**
+ * Debounced GET /leads/check-mobile/ (null mobile → no check). `alt` is matched too:
+ * the server compares both numbers with both numbers of every other lead.
+ */
+function useCheckMobile(mobile: string | null, alt: string | null, excludeId: number | null): CheckMobileResponse | null {
+  const [res, setRes] = useState<CheckMobileResponse | null>(null);
+  useEffect(() => {
+    setRes(null);
+    if (!mobile) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      customerApi
+        .get<CheckMobileResponse>("/leads/check-mobile/", {
+          params: { mobile, ...(alt ? { alt } : {}), ...(excludeId != null ? { exclude: excludeId } : {}) },
+        })
+        .then((r) => {
+          if (!cancelled) setRes(r && r.valid ? r : null);
+        })
+        .catch(() => {
+          if (!cancelled) setRes(null);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [mobile, alt, excludeId]);
+  return res;
+}
+
 function Field({
   label,
   required,
@@ -152,7 +184,6 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
   const [generalError, setGeneralError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [duplicate, setDuplicate] = useState<DuplicateExisting | null>(null);
-  const [check, setCheck] = useState<CheckMobileResponse | null>(null);
   const [pinHint, setPinHint] = useState<string | null>(null);
   const mobileRef = useRef<HTMLInputElement>(null);
 
@@ -170,35 +201,30 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
     if (!mobileLocked) mobileRef.current?.focus();
   }, [mobileLocked]);
 
-  // ---- live duplicate / customer check (debounced) ----
+  // ---- live duplicate / customer check (debounced), for the mobile and the alt mobile ----
   // no duplicate check for a read-only (possibly masked) number
   const normalized = mobileLocked ? null : normalizeMobile(form.mobile);
+  const altNormalizedRaw = mobileLocked ? null : normalizeMobile(form.alt_mobile);
+  const altNormalized = altNormalizedRaw && altNormalizedRaw !== normalized ? altNormalizedRaw : null;
+  // with an alt number: one check for both numbers, plus the mobile alone so the
+  // banner can say when only the alt number matched
+  const check = useCheckMobile(normalized, altNormalized, lead?.id ?? null);
+  const mobileOnly = useCheckMobile(altNormalized ? normalized : null, null, lead?.id ?? null);
   useEffect(() => {
+    // a 409 from the last save no longer applies once a number changes
     setDuplicate(null);
-    if (!normalized) {
-      setCheck(null);
-      return;
-    }
-    let cancelled = false;
-    const t = setTimeout(() => {
-      customerApi
-        .get<CheckMobileResponse>("/leads/check-mobile/", {
-          params: { mobile: normalized, ...(lead ? { exclude: lead.id } : {}) },
-        })
-        .then((res) => {
-          if (!cancelled) setCheck(res && res.valid ? res : null);
-        })
-        .catch(() => {
-          if (!cancelled) setCheck(null);
-        });
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [normalized, lead]);
+  }, [normalized, altNormalized]);
 
-  const openDuplicate = duplicate || check?.open_lead || null;
+  // Editing without touching the numbers: the server doesn't re-check duplicates, so don't block Save.
+  const numbersChanged =
+    !isEdit ||
+    normalized !== normalizeMobile(lead?.mobile) ||
+    (altNormalizedRaw ?? "") !== (normalizeMobile(lead?.alt_mobile) ?? "");
+  const openDuplicate = duplicate || (numbersChanged ? check?.open_lead : null) || null;
+  const duplicateOnAlt = !duplicate && !!check?.open_lead && !!altNormalized && !!mobileOnly && !mobileOnly.open_lead;
+  const knownCustomer = check?.customer || null;
+  const previousList = check?.previous_leads ?? [];
+  const previousCount = Math.max(Number(check?.previous_leads_count ?? 0), previousList.length);
 
   // ---- pincode → city / state ----
   useEffect(() => {
@@ -401,24 +427,45 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
           {openDuplicate && (
             <DuplicateLeadBanner
               existing={openDuplicate}
+              matchedOnAlt={duplicateOnAlt}
               onOpen={(id) => {
                 onClose();
                 onOpenLead(id);
               }}
             />
           )}
-          {!openDuplicate && check && (check.customer || check.closed_leads_count > 0) && (
-            <div className="-mt-2 flex flex-wrap items-center gap-2 text-xs">
-              {check.customer && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 font-medium text-green-700">
-                  <UserCheck className="h-3.5 w-3.5" aria-hidden />
-                  Existing customer · {check.customer.bookings_count} booking{check.customer.bookings_count === 1 ? "" : "s"}
+          {(knownCustomer || previousCount > 0) && (
+            <div className="-mt-2 space-y-1.5 text-xs">
+              {knownCustomer && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 font-medium text-green-700">
+                  <UserCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">
+                    Existing customer · {knownCustomer.bookings_count} booking{knownCustomer.bookings_count === 1 ? "" : "s"}
+                  </span>
                 </span>
               )}
-              {check.closed_leads_count > 0 && (
-                <span className="text-gray-500">
-                  {check.closed_leads_count} earlier lead{check.closed_leads_count === 1 ? "" : "s"} for this number
-                </span>
+              {previousCount > 0 && (
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-gray-500">
+                  <span>
+                    {previousCount} previous lead{previousCount === 1 ? "" : "s"}
+                    {previousList.length > 0 ? ":" : ""}
+                  </span>
+                  {previousList.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenLead(p.id);
+                      }}
+                      title={[statusLabel(p.status), assigneeOf(p)?.name].filter(Boolean).join(" · ")}
+                      className="inline-flex h-7 items-center rounded-md border border-gray-200 bg-white px-2 text-gray-600 hover:bg-gray-50"
+                    >
+                      <span className="font-medium text-gray-700">{p.ref_id || `#${p.id}`}</span>
+                      <span className="ml-1 text-gray-400">{statusLabel(p.status)}</span>
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -652,7 +699,7 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
             form="lead-form"
             className={BTN_PRIMARY}
             disabled={saving || !!openDuplicate}
-            title={openDuplicate ? "An open lead already exists for this mobile" : undefined}
+            title={openDuplicate ? "This customer already has an open lead" : undefined}
           >
             {saving ? "Saving…" : isEdit ? "Save changes" : "Save lead"}
           </button>

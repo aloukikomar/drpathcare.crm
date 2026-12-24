@@ -28,6 +28,7 @@ import {
   formatDate,
   formatDateTime,
   isMaskedMobile,
+  isMe,
   isOpenStatus,
   lostReasonLabel,
   prettyMobile,
@@ -37,7 +38,7 @@ import {
   type LeadDetail,
   type Paginated,
 } from "../../utils/leads";
-import { FollowUpChip, LeadStatusPill } from "./LeadBadges";
+import { CreatedByMeChip, FollowUpChip, LeadStatusPill } from "./LeadBadges";
 import LeadActivityItem from "./LeadActivityItem";
 
 export type LeadDrawerAction = "call" | "log" | "edit" | "assign" | "convert" | "link" | "lost" | "reopen";
@@ -165,6 +166,7 @@ export default function LeadDetailDrawer({ leadId, refreshKey, onClose, onAction
                   <span className="text-sm font-medium text-[#635bff]">{shown.ref_id}</span>
                   <LeadStatusPill status={shown.status} />
                   <FollowUpChip iso={shown.next_follow_up_at} state={shown.follow_up_state} />
+                  {isMe(shown.created_by) && <CreatedByMeChip className="py-0.5" />}
                 </div>
               )}
             </div>

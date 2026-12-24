@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
 import { customerApi } from "../../api/axios";
 import {
   GENDER_OPTIONS,
@@ -7,7 +8,10 @@ import {
   LABEL_CLS,
   errorMessage,
   fieldErrorsFrom,
+  isMaskedMobile,
+  normalizeMobile,
   prettyMobile,
+  type CheckMobileResponse,
   type LeadDetail,
   type PrepareConversionResponse,
 } from "../../utils/leads";
@@ -65,7 +69,45 @@ function ConvertForm({ leadId, initial, onClose }: { leadId: number; initial: Le
     });
   }, [lead]);
 
-  const needsCustomer = !!lead && !lead.customer;
+  // No customer linked yet: the number (or the alt number) may still belong to one.
+  // Look it up first so we don't ask for new-customer details the server would ignore.
+  // Masked numbers (non-creators) can't be looked up; prepare-conversion still finds the
+  // customer server-side, and we say so after the fact.
+  const [found, setFound] = useState<{ id: number; name: string } | null>(null);
+  const [lookupDone, setLookupDone] = useState(false);
+  useEffect(() => {
+    if (!lead) return;
+    if (lead.customer) {
+      setLookupDone(true);
+      return;
+    }
+    const nums = [lead.mobile, lead.alt_mobile]
+      .filter((m) => m && !isMaskedMobile(m))
+      .map((m) => normalizeMobile(m))
+      .filter((m, i, a): m is string => !!m && a.indexOf(m) === i);
+    if (!nums.length) {
+      setLookupDone(true);
+      return;
+    }
+    let cancelled = false;
+    customerApi
+      .get<CheckMobileResponse>("/leads/check-mobile/", {
+        params: { mobile: nums[0], ...(nums[1] ? { alt: nums[1] } : {}), exclude: lead.id },
+      })
+      .catch(() => null)
+      .then((res) => {
+        if (cancelled) return;
+        const c = res?.customer;
+        setFound(c ? { id: c.id, name: c.name } : null);
+        setLookupDone(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [lead]);
+
+  const existingCustomer = lead?.customer ? { id: lead.customer.id, name: lead.customer.name, mobile: lead.customer.mobile } : found;
+  const needsCustomer = !!lead && lookupDone && !existingCustomer;
 
   const submit = async () => {
     if (!lead) return;
@@ -97,6 +139,11 @@ function ConvertForm({ leadId, initial, onClose }: { leadId: number; initial: Le
     setBusy(true);
     try {
       const res = await customerApi.post<PrepareConversionResponse>(`/leads/${lead.id}/prepare-conversion/`, body);
+      if (!res.created_customer && needsCustomer) {
+        // the server matched an existing customer (e.g. by the alt number); nothing new was created
+        const name = [res.customer.first_name, res.customer.last_name].filter(Boolean).join(" ").trim();
+        toast.info(`Existing customer: ${name || `#${res.customer.id}`}`);
+      }
       const qs = new URLSearchParams({
         customer: String(res.customer.id),
         lead: String(lead.id),
@@ -124,21 +171,22 @@ function ConvertForm({ leadId, initial, onClose }: { leadId: number; initial: Le
           <button type="button" className={BTN_SECONDARY} onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className={BTN_PRIMARY} onClick={submit} disabled={busy || !lead}>
+          <button type="button" className={BTN_PRIMARY} onClick={submit} disabled={busy || !lead || !lookupDone}>
             {busy ? "Preparing…" : "Continue"}
           </button>
         </>
       }
     >
-      {!lead ? (
+      {!lead || !lookupDone ? (
         <p className={`py-4 text-center text-sm ${loadError ? "text-red-600" : "text-gray-500"}`}>{loadError || "Loading…"}</p>
       ) : !needsCustomer ? (
         <div className="space-y-2 text-sm text-gray-700">
-          <p>
-            Booking will be created for existing customer{" "}
-            <span className="font-semibold text-gray-900">{lead.customer?.name || `#${lead.customer?.id}`}</span>
-            {lead.customer?.mobile ? ` (${prettyMobile(lead.customer.mobile)})` : ""}.
+          <p className="break-words">
+            Existing customer:{" "}
+            <span className="font-semibold text-gray-900">{existingCustomer?.name || `#${existingCustomer?.id}`}</span>
+            {lead.customer?.mobile ? ` (${prettyMobile(lead.customer.mobile)})` : ""}
           </p>
+          <p>The booking will be created for this customer; no new customer account is made.</p>
           <p className="text-xs text-gray-500">
             You'll pick the address, patients and slot on the booking page; the lead's interests and preferred slot are
             pre-filled.
@@ -147,7 +195,7 @@ function ConvertForm({ leadId, initial, onClose }: { leadId: number; initial: Le
       ) : (
         <div className="space-y-4">
           <p className="text-sm text-gray-600">
-            No customer account exists for this mobile yet. Confirm the details — a customer will be created.
+            No customer account found for this number yet. Confirm the details — a customer will be created if none exists.
           </p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>

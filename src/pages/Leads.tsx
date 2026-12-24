@@ -35,7 +35,7 @@ import AssignLeadDialog from "../components/leads/AssignLeadDialog";
 import LeadStatusDialog, { type LeadStatusMode } from "../components/leads/LeadStatusDialog";
 import LinkBookingDialog from "../components/leads/LinkBookingDialog";
 import ConvertLeadDialog from "../components/leads/ConvertLeadDialog";
-import { LeadStatusPill } from "../components/leads/LeadBadges";
+import { CreatedByMeChip, LeadStatusPill } from "../components/leads/LeadBadges";
 import {
   FOLLOW_UP_TEXT,
   OPEN_STATUSES,
@@ -46,8 +46,10 @@ import {
   formatDateTime,
   formatFollowUp,
   getStoredUser,
+  isMe,
   isOpenStatus,
   prettyMobile,
+  roleNameOf,
   rowAccentFor,
   rowHoverFor,
   sourceLabel,
@@ -111,7 +113,11 @@ const LeadsPage: React.FC = () => {
   const [reloadKey, setReloadKey] = useState(0);
   const reload = useCallback(() => setReloadKey(Date.now()), []);
 
-  const staff = useStaffFilter();
+  // Leads staff filter: limited to the viewer's own team (?for=leads); hidden for
+  // Agents (nobody under them), who then send no staff params at all.
+  const staff = useStaffFilter({ for: "leads" });
+  const isAgent = roleNameOf(user) === "Agent";
+  const staffParams = useMemo(() => (isAgent ? {} : staff.staffParams), [isAgent, staff.staffParams]);
 
   // view tab; null until the first summary decides the default (Follow-ups if any, else Open)
   const [view, setView] = useState<TabKey | null>(null);
@@ -154,11 +160,11 @@ const LeadsPage: React.FC = () => {
     if (!staff.ready || !allowed) return null;
     const base = tableQuery
       ? Object.fromEntries(Object.entries(tableQuery).filter(([k]) => !NON_SUMMARY_KEYS.includes(k)))
-      : { ...filters, ...staff.staffParams };
+      : { ...filters, ...staffParams };
     const params = cleanParams(base);
     delete params.status;
     return JSON.stringify({ params: Object.fromEntries(Object.entries(params).sort(([a], [b]) => a.localeCompare(b))), reloadKey });
-  }, [tableQuery, filters, staff.ready, staff.staffParams, allowed, reloadKey]);
+  }, [tableQuery, filters, staff.ready, staffParams, allowed, reloadKey]);
 
   useEffect(() => {
     if (summaryKey === null) return;
@@ -330,7 +336,10 @@ const LeadsPage: React.FC = () => {
       sort_allowed: true,
       render: (row: LeadListItem) => (
         <div className="max-w-[11rem] leading-tight" title={`${row.name} (${row.mobile})`}>
-          <div className="truncate">{row.name}</div>
+          <div className="flex min-w-0 items-center gap-1">
+            <span className="min-w-0 truncate">{row.name}</span>
+            {isMe(row.created_by, user) && <CreatedByMeChip />}
+          </div>
           <div className="truncate text-xs tabular-nums text-gray-500">{prettyMobile(row.mobile)}</div>
         </div>
       ),
@@ -563,7 +572,7 @@ const LeadsPage: React.FC = () => {
               dense
               headerVariant="brand"
               compact
-              extraParams={{ ...filters, ...staff.staffParams, view: activeView, reloadKey }}
+              extraParams={{ ...filters, ...staffParams, view: activeView, reloadKey }}
               ready={staff.ready && view !== null}
               resetPageKey={activeView}
               scrollAreaClassName="max-h-[68vh] lg:max-h-none lg:h-[max(16rem,calc(100dvh-18.5rem))] xl:h-[max(16rem,calc(100dvh-14rem))]"
@@ -574,8 +583,8 @@ const LeadsPage: React.FC = () => {
                   staffOpts={staff.staffOpts}
                   staffId={staff.staffId}
                   scope={staff.scope}
-                  showStaffFilter={staff.showStaffFilter}
-                  showScopeToggle={staff.showScopeToggle}
+                  showStaffFilter={staff.showStaffFilter && !isAgent}
+                  showScopeToggle={staff.showScopeToggle && !isAgent}
                   onStaffChange={staff.onStaffChange}
                   onScopeChange={staff.setScope}
                   selectClassName="w-full sm:w-44"

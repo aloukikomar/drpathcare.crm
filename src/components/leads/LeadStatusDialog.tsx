@@ -183,7 +183,7 @@ function StatusForm({
         {dup && (
           <DuplicateLeadBanner
             existing={dup}
-            title="Can't reopen: another open lead has this mobile."
+            context={mode === "reopen" ? "reopen" : "lead"}
             onOpen={
               onOpenLead
                 ? (id) => {
