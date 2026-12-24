@@ -12,6 +12,7 @@ import {
   Mail,
   Users,
   Trash2,
+  UserCheck,
 } from "lucide-react";
 
 const ADMIN_ROLES = [1];
@@ -21,6 +22,10 @@ export default function Settings() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [search, setSearch] = useState("");
+  // Task 2: All / Employees / Customers; FE-3: include inactive users (Admin)
+  const [userType, setUserType] = useState<"all" | "employee" | "customer">("all");
+  const [showInactive, setShowInactive] = useState(false);
+  const [activating, setActivating] = useState(false);
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
@@ -101,25 +106,51 @@ export default function Settings() {
       setSearchResults([]);
       return;
     }
+    let cancelled = false;
     (async () => {
       try {
-        const res = await customerApi.get(`/crm/users/?search=${search}`);
-        setSearchResults(res.results || []);
-      } catch { }
+        const params = new URLSearchParams({ search, user_type: userType });
+        if (showInactive) params.set("is_active", "all");
+        const res = await customerApi.get(`/crm/users/?${params.toString()}`);
+        if (!cancelled) setSearchResults(res.results || []);
+      } catch { /* keep the previous results */ }
     })();
-  }, [search, isAdmin]);
+    return () => { cancelled = true; };
+  }, [search, isAdmin, userType, showInactive]);
 
-  const handleDeactivate = async (userId) => {
+  const userLabel = (u: any) =>
+    `${[u?.first_name, u?.last_name].filter(Boolean).join(" ") || "this user"}${u?.mobile ? ` (${u.mobile})` : ""}`;
+
+  const handleDeactivate = async () => {
+    if (!selectedUser?.id) return;
+    if (!window.confirm(`Deactivate ${userLabel(selectedUser)}? They will be logged out and can't sign in until activated again.`)) return;
     setDeactivating(true);
-    if (!selectedUser) return;
     try {
       await customerApi.delete(`/crm/users/${selectedUser.id}/`);
-      alert("User deleted successfully");
-    } catch (err) {
+      setSelectedUser((u: any) => (u ? { ...u, is_active: false } : u));
+      alert("User deactivated");
+    } catch (err: any) {
       console.error(err);
-      alert("Could not delete user");
+      // backend explains refusals (self, last Admin, not allowed)
+      alert(err?.serverMessage || "Could not deactivate user");
     } finally {
       setDeactivating(false);
+    }
+  };
+
+  const handleActivate = async () => {
+    if (!selectedUser?.id) return;
+    if (!window.confirm(`Activate ${userLabel(selectedUser)}? They will be able to sign in again.`)) return;
+    setActivating(true);
+    try {
+      const res = await customerApi.post(`/crm/users/${selectedUser.id}/activate/`);
+      setSelectedUser((u: any) => (u ? { ...u, ...(res && typeof res === "object" ? res : {}), is_active: true } : u));
+      alert("User activated");
+    } catch (err: any) {
+      console.error(err);
+      alert(err?.serverMessage || "Could not activate user");
+    } finally {
+      setActivating(false);
     }
   };
 
@@ -135,12 +166,23 @@ export default function Settings() {
         setSelectedUser(res);
         setMode("edit"); // switch to edit after create
       } else {
-        await customerApi.patch(`/crm/users/${selectedUser.id}/`, selectedUser);
+        // Deactivate/Activate own is_active, so never send it with a profile save.
+        // Non-Admins can't change role/parent/is_staff, so leave those out for them
+        // (the backend ignores unchanged values, but this keeps saves safe).
+        // mpin is only sent when the API returned it (self / Admin).
+        const payload: Record<string, any> = { ...selectedUser };
+        delete payload.is_active;
+        if (!isAdmin) {
+          delete payload.role;
+          delete payload.parent;
+          delete payload.is_staff;
+        }
+        await customerApi.patch(`/crm/users/${selectedUser.id}/`, payload);
         alert("Profile updated");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      alert("Failed to save user");
+      alert(err?.serverMessage ? `Failed to save user: ${err.serverMessage}` : "Failed to save user");
     } finally {
       setSaving(false);
     }
@@ -193,8 +235,30 @@ export default function Settings() {
                 </button>
               </div>
 
-              {/* SEARCH INPUT */}
-              <div className="relative">
+              {/* USER TYPE + SHOW INACTIVE + SEARCH INPUT (stacked on phones) */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <select
+                  aria-label="User type"
+                  value={userType}
+                  onChange={(e) => setUserType(e.target.value as "all" | "employee" | "customer")}
+                  className="h-10 w-full rounded-lg border bg-white px-3 text-sm sm:w-40"
+                >
+                  <option value="all">All</option>
+                  <option value="employee">Employees</option>
+                  <option value="customer">Customers</option>
+                </select>
+
+                <label className="inline-flex min-h-9 cursor-pointer select-none items-center gap-2 whitespace-nowrap text-sm text-gray-700 sm:order-last">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[#635bff]"
+                    checked={showInactive}
+                    onChange={(e) => setShowInactive(e.target.checked)}
+                  />
+                  Show inactive
+                </label>
+
+              <div className="relative min-w-0 flex-1">
                 <Search className="absolute left-3 top-2.5 w-5 h-5 text-gray-400" />
 
                 <input
@@ -230,8 +294,13 @@ export default function Settings() {
                         }}
                         className="px-4 py-3 hover:bg-gray-50 cursor-pointer"
                       >
-                        <div className="font-medium">
-                          {u.first_name} {u.last_name}
+                        <div className="flex min-w-0 items-center gap-2 font-medium">
+                          <span className="truncate">{u.first_name} {u.last_name}</span>
+                          {u.is_active === false && (
+                            <span className="shrink-0 rounded-full border border-gray-300 bg-gray-100 px-1.5 text-[10px] font-semibold uppercase leading-4 text-gray-600">
+                              Inactive
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs text-gray-500 flex justify-between">
                           <span>{u.mobile}</span>
@@ -242,6 +311,7 @@ export default function Settings() {
                   </div>
                 )}
               </div>
+              </div>
             </div>
           )}
 
@@ -249,9 +319,14 @@ export default function Settings() {
           {/* ===================== PROFILE ===================== */}
           {selectedUser && (
             <div className="bg-white rounded-xl border shadow-sm p-4">
-              <h3 className="font-semibold mb-4 flex items-center gap-2">
+              <h3 className="font-semibold mb-4 flex flex-wrap items-center gap-2">
                 <User className="w-5 h-5" />
                 {mode === "create" ? "Add New User" : "Profile Details"}
+                {mode === "edit" && selectedUser.is_active === false && (
+                  <span className="rounded-full border border-gray-300 bg-gray-100 px-2 text-xs font-semibold leading-5 text-gray-600">
+                    Inactive
+                  </span>
+                )}
               </h3>
 
 
@@ -342,7 +417,11 @@ export default function Settings() {
                   <input
                     type="number"
                     min={0}
-                    className="w-full border px-3 py-2 rounded-lg"
+                    // After the security fix the API returns mpin only to the user
+                    // themselves or an Admin; when it's absent, show it as hidden.
+                    disabled={mode === "edit" && !("mpin" in selectedUser)}
+                    placeholder={mode === "edit" && !("mpin" in selectedUser) ? "Hidden" : undefined}
+                    className={`w-full border px-3 py-2 rounded-lg ${mode === "edit" && !("mpin" in selectedUser) ? "bg-gray-100" : ""}`}
                     value={selectedUser.mpin ?? ""}
                     onChange={(e) =>
                       setSelectedUser({
@@ -438,21 +517,33 @@ export default function Settings() {
 
 
               {/* SAVE */}
-              <div className="mt-6 flex justify-end">
-                {isAdmin && selectedUser?.role_name != 'Admin' &&
+              <div className="mt-6 flex flex-wrap justify-end gap-2">
+                {/* Deactivate: Admin, existing user, not yourself (backend also refuses self / last Admin) */}
+                {isAdmin && mode === "edit" && selectedUser.id && selectedUser.id !== currentUser?.id &&
+                  selectedUser.is_active !== false && (
                   <button
                     onClick={handleDeactivate}
                     disabled={deactivating}
-                    className="flex items-center gap-2 bg-red-500 text-white px-6 py-2 mr-2 rounded-lg"
+                    className="flex items-center justify-center gap-2 bg-red-500 text-white px-6 py-2 rounded-lg disabled:opacity-60"
                   >
                     <Trash2 className="w-4 h-4" />
                     {deactivating ? "Deactivating..." : "Deactivate"}
                   </button>
-                }
+                )}
+                {isAdmin && mode === "edit" && selectedUser.id && selectedUser.is_active === false && (
+                  <button
+                    onClick={handleActivate}
+                    disabled={activating}
+                    className="flex items-center justify-center gap-2 bg-green-600 text-white px-6 py-2 rounded-lg disabled:opacity-60"
+                  >
+                    <UserCheck className="w-4 h-4" />
+                    {activating ? "Activating..." : "Activate"}
+                  </button>
+                )}
                 <button
                   onClick={handleSave}
                   disabled={saving}
-                  className="flex items-center gap-2 bg-primary text-white px-6 py-2 rounded-lg"
+                  className="flex items-center justify-center gap-2 bg-primary text-white px-6 py-2 rounded-lg"
                 >
                   <Save className="w-4 h-4" />
                   {saving ? "Saving…" : "Save Changes"}

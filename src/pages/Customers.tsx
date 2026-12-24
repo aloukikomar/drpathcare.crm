@@ -12,6 +12,15 @@ import { customerApi } from "../api/axios";
 const Customers: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("customers");
+  // Admin only: include deactivated users (is_active=all); the backend ignores it for others
+  const isAdmin = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("user") || "null")?.role?.name === "Admin";
+    } catch {
+      return false;
+    }
+  })();
+  const [showInactive, setShowInactive] = useState(false);
 
   // -----------------------------
   // Form Drawer (Customers + Patients)
@@ -351,7 +360,20 @@ const Customers: React.FC = () => {
             columns={customerColumns}
             showAdd
             onAddClick={() => openCreateDrawer("customer")}
-            extraParams={{ reloadKey }}
+            extraParams={{ reloadKey, ...(isAdmin && showInactive ? { is_active: "all" } : {}) }}
+            toolbarExtra={
+              isAdmin ? (
+                <label className="inline-flex min-h-9 cursor-pointer select-none items-center gap-2 whitespace-nowrap text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-[#635bff]"
+                    checked={showInactive}
+                    onChange={(e) => setShowInactive(e.target.checked)}
+                  />
+                  Show inactive
+                </label>
+              ) : undefined
+            }
             emptyMessage="No customers found"
           />
         );

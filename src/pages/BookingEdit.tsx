@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import BookingHistoryItem from "../components/BookingHistoryItem";
 import { historyDayLabel } from "../utils/bookingHistory";
 import BookingPaymentItem from "../components/BookingPaymentItem";
-import BookingDocumentItem from "../components/BookingDocumentItem";
+import BookingDocumentsDrawer from "../components/BookingDocumentsDrawer";
 import { useParams, useNavigate } from "react-router-dom";
 
 import Header from "../components/Header";
@@ -101,6 +101,15 @@ const BookingEdit: React.FC = () => {
         open: boolean;
         id: string | null;
     }>({ open: false, id: null });
+
+    // Admin: remove / restore documents (soft delete)
+    const isAdminUser = (() => {
+        try {
+            return JSON.parse(localStorage.getItem("user") || "null")?.role?.name === "Admin";
+        } catch {
+            return false;
+        }
+    })();
 
     const [drawerHistory, setDrawerHistory] = useState<{
         open: boolean;
@@ -304,6 +313,10 @@ const BookingEdit: React.FC = () => {
         return <div className="p-6">Loading booking…</div>;
     }
 
+    // Admins can open Documents even with none left (to restore a removed one)
+    // once the API reports soft-delete fields.
+    const canOpenDocs = (originalBooking.document_count ?? 0) > 0 || (isAdminUser && originalBooking.is_active !== undefined);
+
     return (
         <div className="flex h-screen bg-gray-50">
             <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
@@ -316,6 +329,13 @@ const BookingEdit: React.FC = () => {
                 />
 
                 <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+                    {originalBooking.is_active === false && (
+                        <div className="mb-4 rounded-lg border border-gray-300 bg-gray-100 px-3 py-2 text-sm text-gray-700 break-words">
+                            <span className="font-semibold">This booking is deactivated.</span>{" "}
+                            Changes are refused until an Admin restores it (Bookings, Show inactive).
+                            {originalBooking.deactivation_reason ? ` Reason: ${originalBooking.deactivation_reason}` : ""}
+                        </div>
+                    )}
                     {/* TABS */}
                     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 
@@ -395,15 +415,15 @@ const BookingEdit: React.FC = () => {
                             </button>
 
                             <button
-                                className={`p-1 rounded-md ${(originalBooking.document_count ?? 0) > 0
+                                className={`p-1 rounded-md ${canOpenDocs
                                     ? "hover:bg-gray-100"
                                     : "opacity-40 cursor-not-allowed"
                                     }`}
-                                disabled={!((originalBooking.document_count ?? 0) > 0)}
+                                disabled={!canOpenDocs}
                                 title="Documents"
                                 onClick={(e) => {
                                     e.stopPropagation();
-                                    (originalBooking.document_count ?? 0) > 0 && setDrawerDocuments({ open: true, id: originalBooking.id })
+                                    if (canOpenDocs) setDrawerDocuments({ open: true, id: originalBooking.id })
                                 }}
                             >
                                 <FileText className="w-5 h-5 text-gray-600 hover:text-primary" />
@@ -578,19 +598,16 @@ const BookingEdit: React.FC = () => {
 
 
             {/* ------------------------- DOCUMENTS DRAWER ------------------------- */}
-            <CommonDrawer
+            <BookingDocumentsDrawer
                 open={drawerDocuments.open}
+                bookingId={drawerDocuments.id}
+                isAdmin={isAdminUser}
                 onClose={() => setDrawerDocuments({ open: false, id: null })}
-                apiUrl={
-                    drawerDocuments.id
-                        ? `/booking-documents/?booking=${drawerDocuments.id}&page_size=100`
-                        : null
+                onChanged={(delta) =>
+                    setOriginalBooking((b: any) =>
+                        b ? { ...b, document_count: Math.max(0, (b.document_count ?? 0) + delta) } : b
+                    )
                 }
-                heading="Documents"
-                noDataMsg="No documents uploaded"
-                noDataSubMsg="Upload related files such as reports or receipts"
-                renderItem={(doc: any) => <BookingDocumentItem doc={doc} />}
-
             />
 
             {/* ------------------------- HISTORY DRAWER ------------------------- */}

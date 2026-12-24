@@ -24,3 +24,15 @@ export const statusLabel = (s: string) => {
   const t = String(s ?? "").replaceAll("_", " ").trim();
   return t ? t[0].toUpperCase() + t.slice(1) : "Unknown";
 };
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pending: "Pending",
+  initiated: "Link sent",
+  success: "Paid",
+  failed: "Failed",
+  refunded: "Refunded",
+  not_required: "Not required",
+};
+
+/** Booking payment_status -> display label, e.g. "success" -> "Paid". */
+export const paymentStatusLabel = (s: string) => PAYMENT_STATUS_LABELS[s] || statusLabel(s);

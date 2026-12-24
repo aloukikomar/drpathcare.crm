@@ -1,19 +1,25 @@
 import { useState } from "react";
 import {
+  ArrowRight,
   ArrowRightLeft,
+  Ban,
   CalendarCheck,
   CalendarClock,
   ClipboardCheck,
+  FileCheck,
+  FileX,
   History,
   IndianRupee,
   MessageSquare,
   PencilLine,
   PlusCircle,
+  RotateCcw,
   Settings2,
   UserCheck,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
+import { paymentStatusLabel, statusColor, statusLabel } from "../utils/bookingStatusColors";
 
 /** One entry from GET /booking-actions/ (BookingActionTrackerListSerializer). */
 export type BookingHistoryEntry = {
@@ -23,6 +29,11 @@ export type BookingHistoryEntry = {
   user_str?: string | null;
   user_role?: string | null;
   created_at?: string | null;
+  // The change this action made; blank/absent on rows older than the feature.
+  from_status?: string | null;
+  to_status?: string | null;
+  from_payment_status?: string | null;
+  to_payment_status?: string | null;
 };
 
 type ActionStyle = { label: string; icon: LucideIcon; tone: string };
@@ -44,6 +55,11 @@ const ACTION_STYLES: Record<string, ActionStyle> = {
   update_schedule: { label: "Rescheduled", icon: CalendarClock, tone: "bg-orange-100 text-orange-700" },
   update_follow_up: { label: "Follow-up date changed", icon: CalendarCheck, tone: "bg-sky-100 text-sky-700" },
   cancel: { label: "Cancelled", icon: XCircle, tone: "bg-red-100 text-red-700" },
+  // Admin soft delete / restore (notes = the reason)
+  deactivate: { label: "Booking deactivated", icon: Ban, tone: "bg-red-100 text-red-700" },
+  restore: { label: "Booking restored", icon: RotateCcw, tone: "bg-green-100 text-green-700" },
+  document_deactivate: { label: "Document removed", icon: FileX, tone: "bg-red-100 text-red-700" },
+  document_restore: { label: "Document restored", icon: FileCheck, tone: "bg-green-100 text-green-700" },
 };
 
 const VERIFICATION_SNAPSHOT: ActionStyle = {
@@ -100,6 +116,49 @@ function formatTime(iso?: string | null): { short: string; full: string } {
 
 const LONG_NOTES_CHARS = 220;
 
+/** Small non-breaking pill; optional coloured dot. */
+function StatusPill({ text, dot }: { text: string; dot?: string }) {
+  return (
+    <span className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full bg-gray-100 px-1.5 py-px text-[11px] font-medium text-gray-700">
+      {dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: dot }} aria-hidden />}
+      <span className="truncate">{text}</span>
+    </span>
+  );
+}
+
+/**
+ * One wrapping line: "[from] → [to]", or "Prefix: [to]" when there is no from (create row).
+ * Pills and the arrow are separate flex items, so on narrow screens the line wraps between
+ * them instead of breaking a pill or overflowing.
+ */
+function ChangeLine({
+  prefix,
+  from,
+  to,
+  label,
+  color,
+}: {
+  prefix?: string;
+  from: string;
+  to: string;
+  label: (s: string) => string;
+  color?: (s: string) => string;
+}) {
+  if (!to) return null;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-gray-500">
+      {(prefix || !from) && <span className="whitespace-nowrap">{prefix || "Status"}:</span>}
+      {from && (
+        <>
+          <StatusPill text={label(from)} dot={color?.(from)} />
+          <ArrowRight className="h-3 w-3 shrink-0 text-gray-400" aria-label="to" role="img" />
+        </>
+      )}
+      <StatusPill text={label(to)} dot={color?.(to)} />
+    </div>
+  );
+}
+
 export default function BookingHistoryItem({ entry }: { entry: BookingHistoryEntry }) {
   const [expanded, setExpanded] = useState(false);
   const { label, icon: Icon, tone } = styleFor(entry);
@@ -107,6 +166,10 @@ export default function BookingHistoryItem({ entry }: { entry: BookingHistoryEnt
   const time = formatTime(entry.created_at);
   const notes = (entry.notes || "").trim();
   const isLong = notes.length > LONG_NOTES_CHARS || notes.split("\n").length > 5;
+  const fromStatus = (entry.from_status || "").trim();
+  const toStatus = (entry.to_status || "").trim();
+  const fromPayment = (entry.from_payment_status || "").trim();
+  const toPayment = (entry.to_payment_status || "").trim();
 
   return (
     <div className="flex gap-3">
@@ -149,6 +212,10 @@ export default function BookingHistoryItem({ entry }: { entry: BookingHistoryEnt
             </>
           )}
         </div>
+
+        {/* Status / payment change (new rows only; old rows have none) */}
+        <ChangeLine from={fromStatus} to={toStatus} label={statusLabel} color={statusColor} />
+        <ChangeLine prefix="Payment" from={fromPayment} to={toPayment} label={paymentStatusLabel} />
 
         {/* Notes */}
         {notes && (

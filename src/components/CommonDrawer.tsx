@@ -78,7 +78,7 @@ const CommonDrawer: React.FC<CommonDrawerProps> = ({
       )}
 
       <div
-        className={`fixed top-0 right-0 z-50 h-full w-full sm:w-[420px] bg-white shadow-xl transform transition-transform duration-300 ${
+        className={`fixed top-0 right-0 z-50 flex h-full w-full flex-col sm:w-[420px] bg-white shadow-xl transform transition-transform duration-300 ${
           open ? "translate-x-0" : "translate-x-full"
         }`}
       >
@@ -112,7 +112,7 @@ const CommonDrawer: React.FC<CommonDrawerProps> = ({
         </div>
 
         {/* CONTENT */}
-        <div className="p-4 h-[calc(100%-150px)] overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {loading && (
             <div className="flex justify-center py-6">
               <div className="animate-spin w-8 h-8 border-t-primary border-2 rounded-full"></div>

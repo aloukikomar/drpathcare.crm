@@ -5,18 +5,19 @@ import RowActionsMenu, { type RowAction } from "../components/RowActionsMenu";
 import BookingHistoryItem from "../components/BookingHistoryItem";
 import { historyDayLabel } from "../utils/bookingHistory";
 import BookingPaymentItem from "../components/BookingPaymentItem";
-import BookingDocumentItem from "../components/BookingDocumentItem";
+import BookingDocumentsDrawer from "../components/BookingDocumentsDrawer";
+import ReasonConfirmModal from "../components/ReasonConfirmModal";
 import Header from "../components/Header";
 import Sidebar from "../components/Sidebar";
 import DataTable from "../components/DataTable";
 import CommonDrawer from "../components/CommonDrawer";
 
-import { Pencil, IndianRupee, FileText, History, DownloadIcon, PhoneOutgoing } from "lucide-react";
+import { Pencil, IndianRupee, FileText, History, DownloadIcon, PhoneOutgoing, Ban, RotateCcw, Archive } from "lucide-react";
 import BookingEditDrawer from "../components/BookingEditDrawer";
 import { useNavigate } from "react-router-dom";
 import { customerApi } from "../api/axios";
 import { CommunicationDrawer } from "../components/drawer/CommunicationDrawer"
-import StaffFilterControls from "../components/StaffFilterControls";
+import StaffFilterControls, { SelfScopeHint } from "../components/StaffFilterControls";
 import { useStaffFilter } from "../hooks/useStaffFilter";
 import BookingBulkActionDrawer, { BULK_MAX_IDS } from "../components/BookingBulkActionDrawer";
 import { fmtDayMonth, isNotCollected } from "../utils/followUp";
@@ -60,6 +61,14 @@ const BookingsPage: React.FC = () => {
   // row selection (current page only) + bulk drawer
   const [selectedIds, setSelectedIds] = useState<Array<string | number>>([]);
   const [bulkOpen, setBulkOpen] = useState(false);
+
+  // Admin soft delete: "Show inactive" view (adds active=inactive to the list,
+  // date-counts and locations calls) + deactivate / restore confirm dialogs.
+  const [showInactive, setShowInactive] = useState(false);
+  const inactiveParams = showInactive ? { active: "inactive" } : {};
+  const [softDialog, setSoftDialog] = useState<{ mode: "deactivate" | "restore"; row: any } | null>(null);
+  // bumps the date-tab counts after a deactivate/restore (reloadKey is excluded from their key)
+  const [countsNonce, setCountsNonce] = useState(0);
   const tooManySelected = selectedIds.length > BULK_MAX_IDS;
 
 
@@ -69,7 +78,7 @@ const BookingsPage: React.FC = () => {
     try {
       // Construct params using existing active filters + staff filter + selected download range
       const params = new URLSearchParams();
-      Object.entries({ ...filters, ...staff.staffParams, ...dateFieldParams }).forEach(([k, v]) => {
+      Object.entries({ ...filters, ...staff.staffParams, ...dateFieldParams, ...inactiveParams }).forEach(([k, v]) => {
         if (v !== undefined && v !== null && v !== "") params.append(k, String(v));
       });
       params.set("date_from", downloadDates.from || "");
@@ -221,6 +230,7 @@ const BookingsPage: React.FC = () => {
     }
     return false
   }
+  const admin = isAdmin();
   const allowed_edit = (status) => {
     const user = localStorage.getItem('user')
 
@@ -280,40 +290,67 @@ const BookingsPage: React.FC = () => {
       .then((res: any) => { if (!cancelled) setDateCounts(res || null); })
       .catch(() => { if (!cancelled) setDateCounts(null); });
     return () => { cancelled = true; };
-  }, [dateCountsKey]);
+  }, [dateCountsKey, countsNonce]);
 
+  // "Self" for a person with staff under them: explained in the tab row (no extra height)
+  const selfHintName =
+    staff.scope === "self" && staff.selectedHasTeam && staff.staffParams.scope === "self"
+      ? staff.selectedOption?.name
+      : undefined;
   const dateTabStrip = (
-    <div className="mb-2 max-w-full overflow-x-auto">
-      <div role="tablist" aria-label="Booking date" className="inline-flex min-w-max gap-1 whitespace-nowrap border-b border-gray-200">
-        {DATE_TABS.map((t) => {
-          const active = dateField === t.key;
-          const count = dateCounts ? dateCounts[t.key] : null;
-          return (
-            <button
-              key={t.key}
-              role="tab"
-              type="button"
-              aria-selected={active}
-              title={t.hint}
-              onClick={() => { setDateField(t.key); setSelectedIds([]); }}
-              className={`relative -mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm ${
-                active ? "border-[#635bff] font-semibold text-[#635bff]" : "border-transparent text-gray-600 hover:text-gray-900"
-              }`}
-            >
-              {t.label}
-              {count != null && (
-                <span
-                  className={`min-w-[1.25rem] rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 tabular-nums ${
-                    active ? "bg-[#635bff]/10 text-[#635bff]" : "bg-gray-100 text-gray-600"
-                  }`}
-                >
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
+    <div className="mb-2 flex flex-wrap items-center gap-x-3">
+      <div className="min-w-0 max-w-full flex-1 overflow-x-auto sm:flex-none">
+        <div role="tablist" aria-label="Booking date" className="inline-flex min-w-max gap-1 whitespace-nowrap border-b border-gray-200">
+          {DATE_TABS.map((t) => {
+            const active = dateField === t.key;
+            const count = dateCounts ? dateCounts[t.key] : null;
+            return (
+              <button
+                key={t.key}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                title={t.hint}
+                onClick={() => { setDateField(t.key); setSelectedIds([]); }}
+                className={`relative -mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm ${
+                  active ? "border-[#635bff] font-semibold text-[#635bff]" : "border-transparent text-gray-600 hover:text-gray-900"
+                }`}
+              >
+                {t.label}
+                {count != null && (
+                  <span
+                    className={`min-w-[1.25rem] rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 tabular-nums ${
+                      active ? "bg-[#635bff]/10 text-[#635bff]" : "bg-gray-100 text-gray-600"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
+      {selfHintName && <SelfScopeHint name={selfHintName} textClassName="min-w-0 flex-1 truncate" />}
+      {admin && (
+        <button
+          type="button"
+          aria-pressed={showInactive}
+          title={showInactive ? "Back to active bookings" : "Show deactivated bookings (Admin)"}
+          onClick={() => { setShowInactive((v) => !v); setSelectedIds([]); }}
+          className={`ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-medium ${
+            showInactive ? "border-gray-700 bg-gray-700 text-white hover:bg-gray-800" : "border-gray-300 bg-white text-gray-600 hover:bg-gray-50"
+          }`}
+        >
+          <Archive className="h-3.5 w-3.5" aria-hidden />
+          {showInactive ? "Inactive only ✕" : "Show inactive"}
+        </button>
+      )}
+      {showInactive && (
+        <p className="mt-1 w-full text-xs text-gray-600">
+          Deactivated bookings only. They are hidden from every other list, count and report until restored.
+        </p>
+      )}
     </div>
   );
 
@@ -392,6 +429,10 @@ const BookingsPage: React.FC = () => {
     return i > 0 ? { name: s.slice(0, i), role: s.slice(i + 3) } : { name: s, role: "" };
   };
 
+  // deactivated_by_name per the API; deactivated_by only if it comes back as a name
+  const deactivatedByName = (row: any): string =>
+    row.deactivated_by_name || (typeof row.deactivated_by === "string" ? row.deactivated_by : "") || "";
+
   const formatAmount = (v: any) => `₹${Number(v ?? 0).toFixed(2)}`;
 
   const columns = [
@@ -400,9 +441,38 @@ const BookingsPage: React.FC = () => {
       icon: HashIcon,
       label: "Ref ID",
       sort_allowed: true,
-      render: (row: any) => (
-        <div className="font-medium text-sm whitespace-nowrap">{row.ref_id}</div>
-      ),
+      render: (row: any) => {
+        if (row.is_active !== false) {
+          return <div className="font-medium text-sm whitespace-nowrap">{row.ref_id}</div>;
+        }
+        // Deactivated (Admin "Show inactive" view): who / when / why
+        const by = deactivatedByName(row);
+        const at = row.deactivated_at ? new Date(row.deactivated_at) : null;
+        const atStr = at && !Number.isNaN(at.getTime())
+          ? at.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+          : "";
+        const tip = [
+          "Deactivated",
+          by && `by ${by}`,
+          atStr && `on ${atStr}`,
+        ].filter(Boolean).join(" ") + (row.deactivation_reason ? `\nReason: ${row.deactivation_reason}` : "");
+        return (
+          <div className="max-w-[10rem] leading-tight" title={tip}>
+            <div className="flex items-center gap-1.5">
+              <span className="font-medium text-sm whitespace-nowrap text-gray-500">{row.ref_id}</span>
+              <span className="rounded-full border border-gray-300 bg-gray-100 px-1.5 text-[10px] font-semibold uppercase leading-4 text-gray-600">
+                Inactive
+              </span>
+            </div>
+            {(by || atStr) && (
+              <div className="truncate text-[11px] text-gray-500">{[by, atStr].filter(Boolean).join(" · ")}</div>
+            )}
+            {row.deactivation_reason && (
+              <div className="truncate text-[11px] italic text-gray-500">{row.deactivation_reason}</div>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "team",
@@ -635,8 +705,16 @@ const BookingsPage: React.FC = () => {
       render: (row: any) => {
         const canEdit = allowed_edit(row.status);
         const hasPayments = (row.payment_count ?? 0) > 0;
-        const hasDocs = (row.document_count ?? 0) > 0;
-        const actions: RowAction[] = [
+        // Admins can always open Documents once the API supports soft delete
+        // (to restore a removed one even when none are left).
+        const hasDocs = (row.document_count ?? 0) > 0 || (admin && row.is_active !== undefined);
+        const inactive = row.is_active === false;
+        const actions: RowAction[] = inactive ? [
+          { key: "history", label: "History", icon: History, color: "text-amber-600",
+            onClick: () => setDrawerHistory({ open: true, id: row.id }) },
+          ...(admin ? [{ key: "restore", label: "Restore", icon: RotateCcw, color: "text-green-600",
+            onClick: () => setSoftDialog({ mode: "restore", row }) }] : []),
+        ] : [
           { key: "call", label: "Call", icon: PhoneOutgoing, color: "text-green-600", disabled: !canEdit,
             disabledHint: "Not available", onClick: () => setDrawerData({ open: true, id: row.id }) },
           { key: "edit", label: "Edit", icon: Pencil, color: "text-blue-600", disabled: !canEdit,
@@ -647,10 +725,14 @@ const BookingsPage: React.FC = () => {
             disabledHint: "None yet", onClick: () => setDrawerPayments({ open: true, id: row.id }) },
           { key: "documents", label: "Documents", icon: FileText, color: "text-violet-600", disabled: !hasDocs,
             disabledHint: "None yet", onClick: () => setDrawerDocuments({ open: true, id: row.id }) },
+          // Admin only, and only when the API reports is_active (older API: hidden)
+          ...(admin && row.is_active === true ? [{ key: "deactivate", label: "Deactivate", icon: Ban, color: "text-red-600",
+            onClick: () => setSoftDialog({ mode: "deactivate", row }) }] : []),
         ];
         const hoverBg: Record<string, string> = {
           call: "hover:bg-green-50", edit: "hover:bg-blue-50", history: "hover:bg-amber-50",
           payments: "hover:bg-emerald-50", documents: "hover:bg-violet-50",
+          deactivate: "hover:bg-red-50", restore: "hover:bg-green-50",
         };
         return (
           <>
@@ -700,7 +782,7 @@ const BookingsPage: React.FC = () => {
             scroll_y
             showSearch
             showFilter
-            showDownload={isAdmin()}
+            showDownload={admin && !showInactive}
             onDownloadClick={() => setDownloadModalOpen(true)}
             showAdd
             showDateRange
@@ -716,14 +798,14 @@ const BookingsPage: React.FC = () => {
             bordered
             dense
             headerVariant="brand"
-            extraParams={{ ...filters, ...staff.staffParams, ...dateFieldParams, reloadKey }}
-            resetPageKey={dateField}
+            extraParams={{ ...filters, ...staff.staffParams, ...dateFieldParams, ...inactiveParams, reloadKey }}
+            resetPageKey={`${dateField}|${showInactive ? "inactive" : "active"}`}
             aboveTable={dateTabStrip}
             ready={staff.ready}
             compact
             scrollAreaClassName="max-h-[68vh] lg:max-h-none lg:h-[max(16rem,calc(100dvh-15.5rem))] xl:h-[max(16rem,calc(100dvh-11rem))]"
             stickyLastColumn
-            selectable
+            selectable={!showInactive}
             selectedIds={selectedIds}
             onSelectionChange={(ids) => setSelectedIds(ids)}
             toolbarExtra={
@@ -741,6 +823,7 @@ const BookingsPage: React.FC = () => {
                 showScopeToggle={staff.showScopeToggle}
                 onStaffChange={staff.onStaffChange}
                 onScopeChange={staff.setScope}
+                explainScope
                 selectClassName="w-full sm:w-44"
                 compact
               />
@@ -1099,20 +1182,59 @@ const BookingsPage: React.FC = () => {
       )}
 
       {/* ------------------------- DOCUMENTS DRAWER ------------------------- */}
-      <CommonDrawer
+      <BookingDocumentsDrawer
         open={drawerDocuments.open}
+        bookingId={drawerDocuments.id}
+        isAdmin={admin}
         onClose={() => setDrawerDocuments({ open: false, id: null })}
-        apiUrl={
-          drawerDocuments.id
-            ? `/booking-documents/?booking=${drawerDocuments.id}&page_size=100`
-            : null
-        }
-        heading="Documents"
-        noDataMsg="No documents uploaded"
-        noDataSubMsg="Upload related files such as reports or receipts"
-        renderItem={(doc: any) => <BookingDocumentItem doc={doc} />}
-
+        // refresh the list so the row's document_count is current
+        onChanged={() => setReloadKey(Date.now())}
       />
+
+      {/* ------------------- DEACTIVATE / RESTORE (Admin) ------------------- */}
+      <ReasonConfirmModal
+        open={!!softDialog}
+        title={softDialog?.mode === "restore" ? "Restore booking?" : "Deactivate booking?"}
+        confirmLabel={softDialog?.mode === "restore" ? "Restore" : "Deactivate"}
+        tone={softDialog?.mode === "restore" ? "primary" : "danger"}
+        minReasonLength={softDialog?.mode === "restore" ? 0 : 3}
+        reasonPlaceholder={softDialog?.mode === "restore" ? undefined : "e.g. duplicate entry, test booking"}
+        warning={
+          softDialog?.mode === "deactivate" &&
+          (["success", "initiated"].includes(String(softDialog.row?.payment_status || "").toLowerCase()) ||
+            (softDialog.row?.payment_count ?? 0) > 0)
+            ? "This booking has payments; they will be hidden from revenue."
+            : undefined
+        }
+        onCancel={() => setSoftDialog(null)}
+        onConfirm={async (reason) => {
+          if (!softDialog) return;
+          const { mode, row } = softDialog;
+          if (mode === "deactivate") {
+            await customerApi.post(`/bookings/${row.id}/deactivate/`, { reason });
+          } else {
+            await customerApi.post(`/bookings/${row.id}/restore/`, reason ? { reason } : {});
+          }
+          setSoftDialog(null);
+          setSelectedIds([]);
+          setReloadKey(Date.now());
+          setCountsNonce((n) => n + 1);
+        }}
+      >
+        {softDialog && (
+          <div className="rounded-md border bg-gray-50 px-3 py-2">
+            <div className="font-medium text-gray-900">{softDialog.row?.ref_id || `#${softDialog.row?.id}`}</div>
+            {softDialog.row?.user_str && (
+              <div className="break-words text-xs text-gray-600">{softDialog.row.user_str}</div>
+            )}
+            <p className="mt-1.5 text-xs text-gray-500">
+              {softDialog.mode === "restore"
+                ? "It comes back in lists, counts and reports."
+                : "It disappears from every list, count and report (not the same as Cancelled). Nothing is deleted; an Admin can restore it from \u201cShow inactive\u201d."}
+            </p>
+          </div>
+        )}
+      </ReasonConfirmModal>
 
       {/* ------------------------- HISTORY DRAWER ------------------------- */}
       <CommonDrawer

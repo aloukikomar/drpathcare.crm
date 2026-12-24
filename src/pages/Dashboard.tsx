@@ -12,7 +12,7 @@ import Header from "../components/Header";
 import Sidebar from "../components/Sidebar";
 import StatsWidget from "../components/StatsWidget";
 import BookingsChartCard, { type DateBasis } from "../components/BookingsChartCard";
-import StaffFilterControls from "../components/StaffFilterControls";
+import StaffFilterControls, { SelfScopeHint } from "../components/StaffFilterControls";
 import { useStaffFilter } from "../hooks/useStaffFilter";
 import { customerApi } from "../api/axios";
 import { STATUS_COLORS } from "../utils/bookingStatusColors";
@@ -302,6 +302,7 @@ const Dashboard: React.FC = () => {
                 showScopeToggle={showScopeToggle}
                 onStaffChange={onStaffChange}
                 onScopeChange={setScope}
+                explainScope
               />
 
               {/* DATE PICKER */}
@@ -359,7 +360,8 @@ const Dashboard: React.FC = () => {
 
           {/* VIEWING LABEL */}
           <div className="text-sm text-gray-500 mb-3 flex flex-wrap items-center gap-x-2">
-            <span>
+            {/* phones: the label takes the row so the Self info icon sits beside it */}
+            <span className="min-w-0 flex-1 sm:flex-initial">
               Showing:{" "}
               {viewingLabel && (
                 <>
@@ -369,6 +371,9 @@ const Dashboard: React.FC = () => {
               )}
               {formatRangeLabel(appliedRange)}
             </span>
+            {scope === "self" && selectedHasTeam && selectedOption && staffParams.scope === "self" && (
+              <SelfScopeHint name={selectedOption.name} />
+            )}
             {loading && <span className="text-xs text-gray-400">Loading…</span>}
             {byDate && (
               <span className="basis-full text-xs text-gray-500">

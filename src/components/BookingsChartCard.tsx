@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, LineChart as LineIcon, Table2, Users } from "lucide-react";
+import { BarChart3, LineChart as LineIcon, Network, Table2, User, Users } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -20,13 +20,19 @@ import { statusColor, statusLabel } from "../utils/bookingStatusColors";
    - By agent: columns per sales person, stacked by booking status
      (adds up to Total Bookings)
    - By team: the same grouped by Team Lead
+   - When one person with a team is picked (API sends `by_report`), By agent /
+     By team are replaced by:
+     - By direct report: each booking credited to the deepest assignee in the
+       person's branch, rolled up to the person's direct report (plus a
+       "not passed down" row for the person themself)
+     - By person: the deepest assignee, no roll-up (only with `member_view`)
    - Trend: bookings created per hour/day/week/month; Total line plus a line
      per status (tap a status in the legend to hide it)
    Same filters as the dashboard (dates + staff/scope). Status colours are the
    Booking Status pie's.
 ---------------------------------- */
 
-type Mode = "trend" | "agents" | "teams";
+type Mode = "trend" | "agents" | "teams" | "report" | "member";
 type Metric = "count" | "amount";
 type Gran = "hour" | "day" | "week" | "month";
 
@@ -41,6 +47,8 @@ type AgentRow = Bucket & {
   role: string | null;
   is_active?: boolean;
   agents?: number; // by_team only
+  is_self?: boolean; // by_report / by_member: the picked person's own bucket
+  team_size?: number; // by_report: staff in that direct report's branch
 };
 type TrendPoint = Bucket & { bucket: string };
 type ChartsResponse = {
@@ -51,6 +59,13 @@ type ChartsResponse = {
   trend: { granularity: Gran; points: TrendPoint[]; scheduled_only: number };
   /** echoed back when `date_basis` was sent (newer backend) */
   date_basis?: DateBasis;
+  /** one person with a team picked (newer backend); null/absent otherwise */
+  by_report?: {
+    root: { id: number; name: string; role: string | null };
+    member_view: boolean;
+    rows: AgentRow[];
+  } | null;
+  by_member?: AgentRow[] | null;
 };
 /** "created" = by booking date, "scheduled" = by visit date */
 export type DateBasis = "created" | "scheduled";
@@ -58,6 +73,7 @@ export type DateBasis = "created" | "scheduled";
 type Flat = Record<string, any>;
 
 const UNASSIGNED_NOTE = "No staff member on the booking";
+const MEMBER_HINT = "Lowest person in the team on each booking";
 const TOTAL_COLOR = "#374151"; // gray-700: the total line is ink, not a status
 
 const nf = (n: number) => Math.round(n).toLocaleString("en-IN");
@@ -111,10 +127,10 @@ const Segmented = <T extends string>({
   onChange,
 }: {
   value: T;
-  options: { value: T; label: string; icon?: React.ElementType }[];
+  options: { value: T; label: string; icon?: React.ElementType; title?: string }[];
   onChange: (v: T) => void;
 }) => (
-  <div className="inline-flex rounded-md border bg-gray-50 p-0.5 text-xs">
+  <div className="inline-flex max-w-full flex-wrap rounded-md border bg-gray-50 p-0.5 text-xs">
     {options.map((o) => {
       const Icon = o.icon;
       const active = o.value === value;
@@ -123,7 +139,8 @@ const Segmented = <T extends string>({
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
-          className={`flex items-center gap-1.5 rounded px-2.5 py-1 font-medium transition-colors ${
+          title={o.title}
+          className={`flex items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 font-medium transition-colors ${
             active ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"
           }`}
         >
@@ -213,15 +230,37 @@ const BookingsChartCard: React.FC<Props> = ({
 }) => {
   const narrow = useIsNarrow();
   const [pickedMode, setMode] = useState<Mode>("agents");
-  const mode: Mode = !showAgentView
-    ? "trend"
-    : pickedMode === "teams" && !showTeamView
-      ? "agents"
-      : pickedMode;
-  const isBars = mode !== "trend";
   const [metric, setMetric] = useState<Metric>("amount");
   const [showTable, setShowTable] = useState(false);
   const [data, setData] = useState<ChartsResponse | null>(null);
+  // newer backend, one person with a team picked: per direct report / person
+  const byReport = data?.by_report ?? null;
+  const hasReport = !!byReport;
+  const memberView = !!byReport?.member_view;
+  const mode: Mode = hasReport
+    ? pickedMode === "trend"
+      ? "trend"
+      : pickedMode === "member" && memberView
+        ? "member"
+        : "report"
+    : !showAgentView
+      ? "trend"
+      : pickedMode === "report" || pickedMode === "member"
+        ? "agents"
+        : pickedMode === "teams" && !showTeamView
+          ? "agents"
+          : pickedMode;
+  const isBars = mode !== "trend";
+  const isReportMode = mode === "report" || mode === "member";
+  // back to the default view when by_report appears or disappears
+  const prevHasReport = useRef(hasReport);
+  useEffect(() => {
+    if (prevHasReport.current === hasReport) return;
+    prevHasReport.current = hasReport;
+    setMode(hasReport ? "report" : "agents");
+  }, [hasReport]);
+  // table: tap a long name to show it in full
+  const [expandedName, setExpandedName] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // legend toggles: statuses hidden in each view (everything shown by default)
@@ -263,8 +302,16 @@ const BookingsChartCard: React.FC<Props> = ({
   // current metric; catch-all columns (no id) go last. Flattened for Recharts.
   const columnRows = useMemo(() => {
     if (!data) return [];
-    const rows: AgentRow[] = [...(mode === "teams" ? data.by_team ?? [] : data.by_agent)];
     const m = metric === "count" ? "total" : "amount";
+    if (mode === "report" || mode === "member") {
+      // every booking here has someone from the branch on it, so no "Unassigned"
+      const src = (mode === "report" ? data.by_report?.rows : data.by_member) ?? [];
+      return src
+        .map((r) => (r.is_active === false ? { ...r, name: `${r.name} (inactive)` } : r))
+        .sort((a, b) => b[m] - a[m] || a.name.localeCompare(b.name))
+        .map((r) => flatten(r, statuses));
+    }
+    const rows: AgentRow[] = [...(mode === "teams" ? data.by_team ?? [] : data.by_agent)];
     rows.sort((a, b) => Number(a.id === null) - Number(b.id === null) || b[m] - a[m]);
     // bookings with no staff at all (bookings without a sales person are
     // credited to their creator, e.g. a Health Manager, by the API)
@@ -305,6 +352,12 @@ const BookingsChartCard: React.FC<Props> = ({
   const visibleTotal = (r: Flat) => barStatuses.reduce((sum, s) => sum + (r[key(s, metric)] || 0), 0);
 
   const columnSub = (r: Flat): string | undefined => {
+    if (mode === "report") {
+      if (r.is_self) return "Not passed down to anyone under them";
+      const n = r.team_size ? `team of ${r.team_size}` : "";
+      return [r.role, n].filter(Boolean).join(" · ") || undefined;
+    }
+    if (mode === "member") return r.is_self ? "Not passed down to anyone under them" : r.role ?? undefined;
     if (mode !== "teams" || r.role === UNASSIGNED_NOTE) return r.role ?? undefined;
     if (r.agents == null) return undefined;
     const isRoleGroup = r.id === null && r.role && r.role !== "Team Lead";
@@ -326,12 +379,23 @@ const BookingsChartCard: React.FC<Props> = ({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-3">
         <div>
           <h3 className="text-lg font-semibold">
-            {mode === "agents" ? "Bookings by agent" : mode === "teams" ? "Bookings by team" : "Booking trend"}
+            {mode === "agents"
+              ? "Bookings by agent"
+              : mode === "teams"
+                ? "Bookings by team"
+                : mode === "report"
+                  ? "Bookings by direct report"
+                  : mode === "member"
+                    ? "Bookings by person"
+                    : "Booking trend"}
           </h3>
           <p className="text-xs text-gray-500 mt-0.5">
             {isBars ? (
               <>
                 {nf(totalBookings)} bookings · {inr(totalValue)} value
+                {mode === "member" && (
+                  <span className="hidden sm:inline text-gray-400"> · {MEMBER_HINT.toLowerCase()}</span>
+                )}
               </>
             ) : (
               <>
@@ -349,7 +413,19 @@ const BookingsChartCard: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {showAgentView && (
+          {hasReport ? (
+            <Segmented<Mode>
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "report", label: "By direct report", icon: Network },
+                ...(memberView
+                  ? [{ value: "member" as Mode, label: "By person", icon: User, title: MEMBER_HINT }]
+                  : []),
+                { value: "trend", label: "Trend", icon: LineIcon },
+              ]}
+            />
+          ) : showAgentView && (
             <Segmented<Mode>
               value={mode}
               onChange={setMode}
@@ -433,7 +509,15 @@ const BookingsChartCard: React.FC<Props> = ({
             <thead className="sticky top-0 bg-white">
               <tr className="border-b text-gray-500">
                 <th className="text-left font-medium py-2 pr-3 sticky left-0 bg-white">
-                  {mode === "agents" ? "Agent" : mode === "teams" ? "Team lead" : "Period"}
+                  {mode === "agents"
+                    ? "Agent"
+                    : mode === "teams"
+                      ? "Team lead"
+                      : mode === "report"
+                        ? "Direct report"
+                        : mode === "member"
+                          ? "Person"
+                          : "Period"}
                 </th>
                 {statuses.map((s) => (
                   <th key={s} className="text-right font-medium py-2 px-2 whitespace-nowrap">
@@ -448,7 +532,25 @@ const BookingsChartCard: React.FC<Props> = ({
               {(isBars ? agentRows : points).map((r: Flat, i) => (
                 <tr key={i} className="border-b last:border-0 hover:bg-gray-50">
                   <td className="py-1.5 pr-3 text-gray-900 whitespace-nowrap sticky left-0 bg-white">
-                    {isBars ? (
+                    {isReportMode ? (
+                      <button
+                        type="button"
+                        title={r.name}
+                        onClick={() => setExpandedName((v) => (v === i ? null : i))}
+                        className={`block text-left ${r.is_self ? "italic" : ""} ${
+                          expandedName === i
+                            ? "whitespace-normal break-words max-w-[11rem] sm:max-w-xs"
+                            : "truncate max-w-[9rem] sm:max-w-[16rem]"
+                        }`}
+                      >
+                        {r.name}
+                        {mode === "report" && r.team_size ? (
+                          <span className="ml-1 not-italic text-gray-400">team of {r.team_size}</span>
+                        ) : (
+                          r.role && !r.is_self && <span className="ml-1 not-italic text-gray-400">{r.role}</span>
+                        )}
+                      </button>
+                    ) : isBars ? (
                       <>
                         {r.name}
                         {mode === "teams"
@@ -494,7 +596,13 @@ const BookingsChartCard: React.FC<Props> = ({
                   tick={({ x, y, payload }: any) => (
                     <g transform={`translate(${x},${y + 6})`}>
                       <title>{payload.value}</title>
-                      <text textAnchor="end" transform="rotate(-35)" fontSize={11} fill="#374151">
+                      <text
+                        textAnchor="end"
+                        transform="rotate(-35)"
+                        fontSize={11}
+                        fill="#374151"
+                        fontStyle={isReportMode && agentRows[payload.index]?.is_self ? "italic" : undefined}
+                      >
                         {trim(String(payload.value))}
                       </text>
                     </g>
