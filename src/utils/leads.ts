@@ -190,6 +190,8 @@ export type LeadListItem = {
   lost_reason: LostReason | "";
   created_by: StaffRef | null;
   created_at: string;
+  /** list rows: whether the caller sees this lead's full mobile (Admin or the lead's creator) */
+  permissions?: { can_view_mobile?: boolean };
 };
 
 export type LeadItem = {
@@ -207,9 +209,13 @@ export type LeadPermissions = {
   can_assign: boolean;
   can_delete: boolean;
   can_convert: boolean;
+  /** full mobile / alt_mobile visible (Admin or the lead's creator); otherwise they come masked */
+  can_view_mobile?: boolean;
+  /** mobile / alt_mobile may be changed (Admin or the lead's creator) */
+  can_edit_mobile?: boolean;
 };
 
-export type LeadDetail = LeadListItem & {
+export type LeadDetail = Omit<LeadListItem, "permissions"> & {
   alt_mobile: string;
   email: string | null;
   gender: string;
@@ -422,6 +428,9 @@ export const titleCase = (v?: string | null) => (v || "").toLowerCase().replace(
 
 /** "9876543210" → "98765 43210" */
 export const prettyMobile = (m?: string | null) => (m && /^\d{10}$/.test(m) ? `${m.slice(0, 5)} ${m.slice(5)}` : m || "");
+
+/** True for a server-masked number such as "800xxxx271" — never dial or save one. */
+export const isMaskedMobile = (m?: string | null) => !!m && /x/i.test(m);
 
 /* ===================== MOBILE (§3.6) ===================== */
 /** Normalized 10-digit Indian mobile, or null when invalid. */

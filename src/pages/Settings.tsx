@@ -176,6 +176,8 @@ export default function Settings() {
           delete payload.role;
           delete payload.parent;
           delete payload.is_staff;
+          // Only an Admin can change a mobile number (the API returns 403 otherwise).
+          delete payload.mobile;
         }
         await customerApi.patch(`/crm/users/${selectedUser.id}/`, payload);
         alert("Profile updated");
@@ -363,7 +365,8 @@ export default function Settings() {
                   onChange={(v) =>
                     setSelectedUser({ ...selectedUser, mobile: v })
                   }
-                  disabled={currentUser.role.name == 'Admin' ? true : false}
+                  disabled={!isAdmin && mode === "edit"}
+                  helper={!isAdmin && mode === "edit" ? "Only an Admin can change a mobile number" : undefined}
                 />
 
                 <div>
@@ -564,6 +567,7 @@ function Input({
   onChange,
   disabled,
   icon,
+  helper,
 }: any) {
   return (
     <div>
@@ -578,6 +582,7 @@ function Input({
           onChange={(e) => onChange(e.target.value)}
         />
       </div>
+      {helper && <p className="mt-1 text-xs text-gray-500 break-words">{helper}</p>}
     </div>
   );
 }

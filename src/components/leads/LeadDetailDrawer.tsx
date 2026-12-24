@@ -27,6 +27,7 @@ import {
   formatAmount,
   formatDate,
   formatDateTime,
+  isMaskedMobile,
   isOpenStatus,
   lostReasonLabel,
   prettyMobile,
@@ -113,6 +114,8 @@ export default function LeadDetailDrawer({ leadId, refreshKey, onClose, onAction
   const shown = lead && lead.id === leadId ? lead : null;
   const isOpen = shown ? isOpenStatus(shown.status) : false;
   const perms = shown?.permissions;
+  // tel: links only for callers allowed to see the full number, and never for a masked value
+  const canDial = (m?: string | null) => !!perms?.can_view_mobile && !!m && !isMaskedMobile(m);
 
   const handleDelete = async () => {
     if (!shown) return;
@@ -213,16 +216,38 @@ export default function LeadDetailDrawer({ leadId, refreshKey, onClose, onAction
               {/* INFO CARD */}
               <div className="divide-y rounded-lg border border-gray-200">
                 <InfoRow icon={Phone} label="Mobile">
-                  <a href={`tel:${shown.mobile}`} className="font-medium tabular-nums text-[#635bff] hover:underline">
-                    {prettyMobile(shown.mobile)}
-                  </a>
+                  {canDial(shown.mobile) ? (
+                    <a href={`tel:${shown.mobile}`} className="font-medium tabular-nums text-[#635bff] hover:underline">
+                      {prettyMobile(shown.mobile)}
+                    </a>
+                  ) : (
+                    <span className="font-medium tabular-nums">{prettyMobile(shown.mobile)}</span>
+                  )}
                   {shown.alt_mobile && (
                     <span className="ml-2 text-gray-500">
                       alt{" "}
-                      <a href={`tel:${shown.alt_mobile}`} className="tabular-nums hover:underline">
-                        {shown.alt_mobile}
-                      </a>
+                      {canDial(shown.alt_mobile) ? (
+                        <a href={`tel:${shown.alt_mobile}`} className="tabular-nums hover:underline">
+                          {shown.alt_mobile}
+                        </a>
+                      ) : (
+                        <span className="tabular-nums">{shown.alt_mobile}</span>
+                      )}
                     </span>
+                  )}
+                  {!perms?.can_view_mobile && (
+                    <div className="mt-1.5">
+                      {/* masked number: call through the server (call-connect looks up the real number) */}
+                      <button
+                        type="button"
+                        onClick={() => onAction("call", shown)}
+                        disabled={calling}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <PhoneOutgoing className="h-4 w-4 text-green-600" aria-hidden />
+                        Call
+                      </button>
+                    </div>
                   )}
                 </InfoRow>
                 {(shown.email || shown.gender || shown.age != null) && (

@@ -253,7 +253,12 @@ const Customers: React.FC = () => {
                     maxLength: 10,
                     pattern: /^[0-9]{10}$/,
                     patternMessage: "Mobile number must be exactly 10 digits",
-                    helper: "Enter a valid 10 digit Indian mobile number",
+                    helper: isAdmin
+                      ? "Enter a valid 10 digit Indian mobile number"
+                      : "Only an Admin can change a mobile number",
+                    // Non-Admins: read-only and left out of the PATCH body
+                    disabled: !isAdmin,
+                    omitFromPayload: !isAdmin,
                   },
                   {
                     name: "gender", label: "Gender", type: "select", options: [

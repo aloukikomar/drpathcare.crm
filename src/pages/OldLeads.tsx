@@ -12,11 +12,12 @@ const OldLeads: React.FC = () => {
   // -------------------------
   // ACTION: CALL
   // -------------------------
-  const handleMakeCall = async (mobile: string) => {
+  // Sends the row id; the server looks up OldData.mobile (the number shown here may be masked).
+  const handleMakeCall = async (oldDataId: number) => {
     try {
       await customerApi.post("/calls/connect/", {
-        call_type: "customer",
-        mobile,
+        call_type: "old_data",
+        old_data_id: oldDataId,
       });
       alert("Call initiated");
     } catch (err: any) {

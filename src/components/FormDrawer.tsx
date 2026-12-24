@@ -21,6 +21,8 @@ export type FormField =
         | "switch";
         required?: boolean;
         disabled?: boolean;
+        // leave this field out of the request body (e.g. a read-only masked mobile)
+        omitFromPayload?: boolean;
         placeholder?: string;
         options?: Option[]; // only for select
         // optional helper text shown below the control
@@ -235,10 +237,12 @@ export default function FormDrawer({
 
     const buildPayload = async (): Promise<{ body: any; headers?: Record<string, string> }> => {
         // If any file field is present and has a File -> FormData
+        const omitted = new Set(formFields.filter((f) => f.omitFromPayload).map((f) => f.name));
         const useFormData = hasFileField && Object.values(values).some((v) => v instanceof File);
         if (useFormData) {
             const fd = new FormData();
             Object.keys(values).forEach((k) => {
+                if (omitted.has(k)) return;
                 const val = values[k];
                 // For boolean -> convert to 'true'/'false' (FormData stores strings)
                 if (val instanceof File) {
@@ -272,6 +276,7 @@ export default function FormDrawer({
         // JSON body
         let payload: Record<string, any> = {};
         Object.keys(values).forEach((k) => {
+            if (omitted.has(k)) return;
             const val = values[k];
             // if File left in non-file field ignore
             if (val instanceof File) return;

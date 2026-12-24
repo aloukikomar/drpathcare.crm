@@ -75,7 +75,7 @@ export default function EnquiryToCustomerDrawer({
       email: email || "",
       gender,
       age,
-      mobile: enquiry.mobile, // FIXED: Taken from enquiry
+      // no mobile: the server uses the enquiry's own number (the one shown here may be masked)
     };
 
     try {

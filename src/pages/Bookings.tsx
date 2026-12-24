@@ -501,7 +501,7 @@ const BookingsPage: React.FC = () => {
 
           const parsed = JSON.parse(user);
           if (parsed?.role?.name == 'Phlebo') {
-            const name = (row.user_str || "").slice(0, -13);
+            const name = row.user_str ? splitNameMobile(row.user_str).name : ""; // drop "(mobile)", any format
             return name ? (
               <div className="max-w-[12rem] truncate whitespace-nowrap" title={name}>{name}</div>
             ) : "—"

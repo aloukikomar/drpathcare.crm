@@ -15,6 +15,7 @@ import {
   fieldErrorsFrom,
   followUpError,
   getStoredUser,
+  isMaskedMobile,
   localInputToIso,
   normalizeMobile,
   productKey,
@@ -130,6 +131,10 @@ function Field({
 
 function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
   const isEdit = !!lead;
+  // Editing: only an Admin or the lead's creator may change mobile / alt_mobile. For everyone
+  // else they come masked, are read-only, and are never sent in the PATCH body.
+  const mobileLocked = isEdit && !lead?.permissions?.can_edit_mobile;
+  const MOBILE_LOCKED_HINT = "Only an Admin or the lead's creator can change this number";
   const me = getStoredUser();
   const isAgent = roleNameOf(me) === "Agent";
   const canPickOwner = !isAgent && canAssignLeads(me);
@@ -162,11 +167,12 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
   };
 
   useEffect(() => {
-    mobileRef.current?.focus();
-  }, []);
+    if (!mobileLocked) mobileRef.current?.focus();
+  }, [mobileLocked]);
 
   // ---- live duplicate / customer check (debounced) ----
-  const normalized = normalizeMobile(form.mobile);
+  // no duplicate check for a read-only (possibly masked) number
+  const normalized = mobileLocked ? null : normalizeMobile(form.mobile);
   useEffect(() => {
     setDuplicate(null);
     if (!normalized) {
@@ -227,14 +233,14 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
   // ---- validation (mirrors the server) ----
   const validate = (): Record<string, string> => {
     const e: Record<string, string> = {};
-    if (!normalizeMobile(form.mobile)) e.mobile = "Enter a valid 10-digit Indian mobile number.";
+    if (!mobileLocked && !normalizeMobile(form.mobile)) e.mobile = "Enter a valid 10-digit Indian mobile number.";
     if (form.name.trim().length < 2) e.name = "Enter at least 2 characters.";
     if (form.pincode && !/^\d{6}$/.test(form.pincode.trim())) e.pincode = "Pincode must be 6 digits.";
     if (form.age !== "") {
       const a = Number(form.age);
       if (!Number.isInteger(a) || a < 0 || a > 120) e.age = "Age must be between 0 and 120.";
     }
-    if (form.alt_mobile && form.alt_mobile.replace(/\D/g, "").length > 15) e.alt_mobile = "At most 15 digits.";
+    if (!mobileLocked && form.alt_mobile && form.alt_mobile.replace(/\D/g, "").length > 15) e.alt_mobile = "At most 15 digits.";
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = "Enter a valid email.";
     if (form.preferred_date && form.preferred_date < todayInput()) e.preferred_date = "Preferred date can't be in the past.";
     if (!isEdit) {
@@ -285,6 +291,7 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
     };
     const out: Record<string, any> = {};
     for (const [k, v] of Object.entries(baseFull)) {
+      if ((k === "mobile" || k === "alt_mobile") && (mobileLocked || isMaskedMobile(full[k]))) continue;
       if (k === "mobile") {
         if (normalizeMobile(full.mobile) !== normalizeMobile(v)) out.mobile = full.mobile;
       } else if (full[k] !== v) out[k] = full[k];
@@ -377,10 +384,12 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
           }}
         >
           {/* 1. Mobile */}
-          <Field label="Mobile" required error={errors.mobile} htmlFor="lead-mobile">
+          <Field label="Mobile" required={!mobileLocked} error={errors.mobile} htmlFor="lead-mobile" hint={mobileLocked ? MOBILE_LOCKED_HINT : undefined}>
             <input
               id="lead-mobile"
               ref={mobileRef}
+              readOnly={mobileLocked}
+              disabled={mobileLocked}
               inputMode="numeric"
               autoComplete="off"
               placeholder="10-digit mobile"
@@ -563,9 +572,11 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
             {moreOpen && (
               <div className="space-y-4 border-t px-3 py-3">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label="Alternate mobile" error={errors.alt_mobile} htmlFor="lead-alt">
+                  <Field label="Alternate mobile" error={errors.alt_mobile} htmlFor="lead-alt" hint={mobileLocked ? MOBILE_LOCKED_HINT : undefined}>
                     <input
                       id="lead-alt"
+                      readOnly={mobileLocked}
+                      disabled={mobileLocked}
                       inputMode="numeric"
                       className={`${INPUT_CLS} tabular-nums`}
                       value={form.alt_mobile}

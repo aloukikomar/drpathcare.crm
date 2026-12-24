@@ -285,7 +285,13 @@ const CustomerDetailsSection: React.FC<Props> = ({
             maxLength: 10,
             pattern: /^[0-9]{10}$/,
             patternMessage: "Mobile number must be exactly 10 digits",
-            helper: "Enter a valid 10 digit Indian mobile number",
+            // Editing an existing customer: only an Admin can change the mobile;
+            // for others it is read-only and left out of the PATCH body.
+            helper: customer && getUserRole() !== "Admin"
+              ? "Only an Admin can change a mobile number"
+              : "Enter a valid 10 digit Indian mobile number",
+            disabled: !!customer && getUserRole() !== "Admin",
+            omitFromPayload: !!customer && getUserRole() !== "Admin",
           },
           {
             name: "gender", label: "Gender", type: "select", default: "Male", options: [
