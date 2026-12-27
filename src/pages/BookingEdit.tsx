@@ -22,6 +22,8 @@ import { Home, TestTube2, ClipboardCheck, FileText, IndianRupee, Pencil, PhoneOu
 import FormDrawer from "../components/FormDrawer";
 import CommonDrawer from "../components/CommonDrawer";
 import BookingEditDrawer from "../components/BookingEditDrawer";
+import LocationCard from "../components/location/LocationCard";
+import { directionsFor } from "../api/geo";
 
 const ALL_TABS = [
 
@@ -306,6 +308,27 @@ const BookingEdit: React.FC = () => {
     };
 
 
+    // Refresh only the address / location fields after a pin is saved or removed
+    const refreshLocation = async () => {
+        try {
+            const res = await customerApi.get(`/bookings/${id}/`);
+            const data = res.data ?? res;
+            setOriginalBooking((b: any) =>
+                b
+                    ? {
+                          ...b,
+                          address_detail: data.address_detail,
+                          directions_url: data.directions_url,
+                          directions_kind: data.directions_kind,
+                      }
+                    : b
+            );
+            setAddress((a: any) => (a && data.address_detail && a.id === data.address_detail.id ? data.address_detail : a));
+        } catch (err) {
+            console.error("Failed to refresh location", err);
+        }
+    };
+
     const goNext = () => setActiveTab((t) => Math.min(t + 1, ALL_TABS.length - 1));
     const goBack = () => setActiveTab((t) => Math.max(t - 1, 0));
 
@@ -335,6 +358,20 @@ const BookingEdit: React.FC = () => {
                             Changes are refused until an Admin restores it (Bookings, Show inactive).
                             {originalBooking.deactivation_reason ? ` Reason: ${originalBooking.deactivation_reason}` : ""}
                         </div>
+                    )}
+                    {/* CUSTOMER LOCATION (pin + directions) */}
+                    {originalBooking.address_detail && (
+                        <LocationCard
+                            className="mb-4"
+                            address={originalBooking.address_detail}
+                            bookingId={originalBooking.id}
+                            directions={directionsFor({
+                                directions_url: originalBooking.directions_url,
+                                directions_kind: originalBooking.directions_kind,
+                                address: originalBooking.address_detail,
+                            })}
+                            onChanged={refreshLocation}
+                        />
                     )}
                     {/* TABS */}
                     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

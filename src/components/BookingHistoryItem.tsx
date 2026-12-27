@@ -10,6 +10,7 @@ import {
   FileX,
   History,
   IndianRupee,
+  MapPin,
   MessageSquare,
   PencilLine,
   PlusCircle,
@@ -60,6 +61,7 @@ const ACTION_STYLES: Record<string, ActionStyle> = {
   restore: { label: "Booking restored", icon: RotateCcw, tone: "bg-green-100 text-green-700" },
   document_deactivate: { label: "Document removed", icon: FileX, tone: "bg-red-100 text-red-700" },
   document_restore: { label: "Document restored", icon: FileCheck, tone: "bg-green-100 text-green-700" },
+  location_update: { label: "Location updated", icon: MapPin, tone: "bg-teal-100 text-teal-700" },
 };
 
 const VERIFICATION_SNAPSHOT: ActionStyle = {

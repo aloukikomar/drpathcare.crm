@@ -12,7 +12,8 @@ import Sidebar from "../components/Sidebar";
 import DataTable from "../components/DataTable";
 import CommonDrawer from "../components/CommonDrawer";
 
-import { Pencil, IndianRupee, FileText, History, DownloadIcon, PhoneOutgoing, Ban, RotateCcw, Archive } from "lucide-react";
+import { Pencil, IndianRupee, FileText, History, DownloadIcon, PhoneOutgoing, Ban, RotateCcw, Archive, Navigation } from "lucide-react";
+import { openDirections } from "../api/geo";
 import BookingEditDrawer from "../components/BookingEditDrawer";
 import { useNavigate } from "react-router-dom";
 import { customerApi } from "../api/axios";
@@ -721,6 +722,16 @@ const BookingsPage: React.FC = () => {
             disabledHint: "Not available", onClick: () => setDrawerEdit({ open: true, id: row.id, row }) },
           { key: "history", label: "History", icon: History, color: "text-amber-600",
             onClick: () => setDrawerHistory({ open: true, id: row.id }) },
+          // Directions (free Google Maps URL from the server); hidden on an older API
+          ...(row.directions_kind !== undefined ? [{
+            key: "directions",
+            label: row.directions_kind === "pin" ? "Directions" : row.directions_kind === "address" ? "Directions (address only)" : "Directions",
+            icon: Navigation,
+            color: row.directions_kind === "pin" ? "text-green-600" : "text-gray-500",
+            disabled: !row.directions_url || row.directions_kind === "none",
+            disabledHint: "No address",
+            onClick: () => openDirections(row.directions_url),
+          }] : []),
           { key: "payments", label: "Payments", icon: IndianRupee, color: "text-emerald-600", disabled: !hasPayments,
             disabledHint: "None yet", onClick: () => setDrawerPayments({ open: true, id: row.id }) },
           { key: "documents", label: "Documents", icon: FileText, color: "text-violet-600", disabled: !hasDocs,
@@ -731,7 +742,7 @@ const BookingsPage: React.FC = () => {
         ];
         const hoverBg: Record<string, string> = {
           call: "hover:bg-green-50", edit: "hover:bg-blue-50", history: "hover:bg-amber-50",
-          payments: "hover:bg-emerald-50", documents: "hover:bg-violet-50",
+          payments: "hover:bg-emerald-50", documents: "hover:bg-violet-50", directions: "hover:bg-green-50",
           deactivate: "hover:bg-red-50", restore: "hover:bg-green-50",
         };
         return (
@@ -744,7 +755,7 @@ const BookingsPage: React.FC = () => {
                   <button
                     key={a.key}
                     type="button"
-                    title={a.disabled ? `${a.label}: ${a.disabledHint}` : a.label}
+                    title={a.disabled ? `${a.label}: ${a.disabledHint}` : a.key === "directions" && row.directions_kind === "address" ? "Directions (address only): no pin saved, Maps will search the address text" : a.label}
                     aria-label={a.label}
                     disabled={a.disabled}
                     onClick={(e) => {

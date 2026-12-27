@@ -1,7 +1,17 @@
 // src/components/address/AddressDrawer.tsx
 import { useEffect, useState, useRef } from "react";
-import { X } from "lucide-react";
+import { MapPin, X } from "lucide-react";
 import { customerApi } from "../../api/axios";
+import LocationCard from "../location/LocationCard";
+import LocationPickerDialog from "../location/LocationPickerDialog";
+import {
+  candidateToBody,
+  coordText,
+  getGeoConfig,
+  saveAddressGeo,
+  toGeoError,
+  type GeoCandidate,
+} from "../../api/geo";
 
 interface LocationOption {
   id: number;
@@ -57,6 +67,13 @@ export default function AddressDrawer({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Location (pin): saved address → live copy (refetched after a pin change);
+  // new address → a draft pin posted after the address is saved.
+  const [liveAddress, setLiveAddress] = useState<any | null>(null);
+  const [draftPin, setDraftPin] = useState<GeoCandidate | null>(null);
+  const [draftPickerOpen, setDraftPickerOpen] = useState(false);
+  const [geoAvailable, setGeoAvailable] = useState(false);
+
   // ------------------------------------------------------------
   // Prefill form
   // ------------------------------------------------------------
@@ -65,6 +82,10 @@ export default function AddressDrawer({
 
     setError(null);
     setSaving(false);
+    setLiveAddress(isEdit ? address : null);
+    setDraftPin(null);
+    setDraftPickerOpen(false);
+    getGeoConfig().then((c) => setGeoAvailable(c.available));
 
     if (isEdit) {
       // Prefill user from address
@@ -200,12 +221,50 @@ export default function AddressDrawer({
         ? await customerApi.patch(`/crm/addresses/${address.id}/`, payload)
         : await customerApi.post(`/crm/addresses/`, payload);
 
-      onSaved?.(res.data ?? res);
+      const saved = res.data ?? res;
+
+      // New address with a pin chosen in the form: save the pin now
+      if (!isEdit && draftPin && saved?.id) {
+        const geoError = await postDraftPin(saved.id, draftPin);
+        if (geoError) alert(`The address was saved, but the location wasn't: ${geoError}`);
+      }
+
+      onSaved?.(saved);
       onClose();
     } catch (err: any) {
       setError(err?.serverMessage || "Failed to save address");
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Post the draft pin; confirms "outside India" once. Returns an error message or null.
+  async function postDraftPin(addressId: number, pin: GeoCandidate): Promise<string | null> {
+    const body = candidateToBody(pin);
+    try {
+      await saveAddressGeo(addressId, body);
+      return null;
+    } catch (e) {
+      const ge = toGeoError(e);
+      if (ge.code === "outside_india" && window.confirm(`${ge.message || "This point is outside India."} Save it anyway?`)) {
+        try {
+          await saveAddressGeo(addressId, { ...body, allow_outside_india: true });
+          return null;
+        } catch (e2) {
+          return toGeoError(e2).message;
+        }
+      }
+      return ge.message;
+    }
+  }
+
+  const refreshLiveAddress = async () => {
+    if (!address?.id) return;
+    try {
+      const res = await customerApi.get(`/crm/addresses/${address.id}/`);
+      setLiveAddress(res.data ?? res);
+    } catch (err) {
+      console.error("Failed to refresh address", err);
     }
   };
 
@@ -306,6 +365,48 @@ export default function AddressDrawer({
                 {loc.city}, {loc.state} - {loc.pincode}
               </div>
             ))}
+          </div>
+        )}
+
+        {/* LOCATION (pin) */}
+        {isEdit && liveAddress && "geo" in liveAddress && (
+          <div className="mt-4">
+            <LocationCard address={liveAddress} onChanged={refreshLiveAddress} />
+          </div>
+        )}
+        {!isEdit && geoAvailable && (
+          <div className="mt-4 rounded-lg border p-3">
+            <div className="text-sm font-medium text-gray-900">Customer location (optional)</div>
+            {draftPin ? (
+              <p className="mt-1 break-words text-sm text-gray-600">
+                Pin ready: <span className="tabular-nums">{coordText(draftPin.lat, draftPin.lng)}</span>. It is saved with the address.
+              </p>
+            ) : (
+              <p className="mt-1 text-sm text-gray-600">No pin yet.</p>
+            )}
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setDraftPickerOpen(true)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-primary px-3 text-sm font-medium text-primary hover:bg-primary/5"
+              >
+                <MapPin className="h-4 w-4" /> {draftPin ? "Change pin" : "Set location"}
+              </button>
+              {draftPin && (
+                <button type="button" onClick={() => setDraftPin(null)} className="min-h-[36px] rounded-md border px-3 text-sm text-gray-700 hover:bg-gray-50">
+                  Discard pin
+                </button>
+              )}
+            </div>
+            <LocationPickerDialog
+              open={draftPickerOpen}
+              onClose={() => setDraftPickerOpen(false)}
+              target={{ kind: "draft" }}
+              geo={null}
+              areaHint={selectedLocation ? `${selectedLocation.pincode} ${selectedLocation.city}` : null}
+              addressText={[line1, line2, selectedLocation?.city, selectedLocation?.pincode].filter(Boolean).join(", ")}
+              onPicked={(c) => setDraftPin(c)}
+            />
           </div>
         )}
 
