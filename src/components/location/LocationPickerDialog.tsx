@@ -17,8 +17,10 @@ import {
   X,
 } from "lucide-react";
 import GeoMap from "./GeoMap";
+import PincodeOfferBox from "./PincodeOffer";
+import AddressSearchBox from "./AddressSearchBox";
+import { customerApi } from "../../api/axios";
 import {
-  autocompleteGeo,
   candidateToBody,
   centerGeo,
   clearAddressGeo,
@@ -27,10 +29,13 @@ import {
   formatGeoDate,
   getGeoConfig,
   newSessionToken,
-  parseGeoText,
   personLabel,
-  placeGeo,
-  reverseGeo,
+  reverseGeoFull,
+  locationLabel,
+  pincodeMasterFor,
+  pinKey,
+  type GeoLocationOption,
+  type PincodeOffer,
   saveGeo,
   searchGeo,
   toGeoError,
@@ -39,8 +44,6 @@ import {
   type GeoCandidate,
   type GeoConfig,
   type GeoSaveBody,
-  type GeoSearchResult,
-  type GeoSuggestion,
   type GeoTarget,
 } from "../../api/geo";
 
@@ -81,6 +84,10 @@ export interface LocationPickerDialogProps {
   onPicked?: (c: GeoCandidate) => void;
   /** Open straight on the Remove confirm (Admin "Remove location" button). */
   startWithRemove?: boolean;
+  /** Start with this pin placed (e.g. a draft pin from the address search). */
+  initialCandidate?: GeoCandidate | null;
+  /** The address's pincode: warn when the pin's pincode differs (D1). */
+  addressPincode?: string | null;
 }
 
 const areaCache = new Map<string, LatLng | null>();
@@ -104,6 +111,8 @@ function PickerBody({
   onSaved,
   onPicked,
   startWithRemove = false,
+  initialCandidate = null,
+  addressPincode = null,
 }: LocationPickerDialogProps) {
   const editable = canEdit && !readOnly;
   const isDraft = target.kind === "draft";
@@ -115,9 +124,20 @@ function PickerBody({
   const hasMap = !!config?.browser_key && !mapUnavailable;
 
   const [tab, setTab] = useState<Tab>("paste");
-  const [candidate, setCandidate] = useState<GeoCandidate | null>(null);
+  const [candidate, setCandidate] = useState<GeoCandidate | null>(initialCandidate);
   const [near, setNear] = useState<string | null>(null);
+  const [nearPostal, setNearPostal] = useState<string | null>(null);
+  // Pin pincode vs address pincode (saved address only; a draft hands it to the form)
+  const [nearDone, setNearDone] = useState(false);
+  const [nearLoc, setNearLoc] = useState<GeoLocationOption | null>(null);
+  const [pinOffer, setPinOffer] = useState<PincodeOffer | null>(null);
+  // Booking-level picker: no Replace, just say the pincodes differ
+  const [pinNotice, setPinNotice] = useState<string | null>(null);
+  const [replaceWith, setReplaceWith] = useState<GeoLocationOption | null>(null);
+  const keptPins = useRef<Set<string>>(new Set());
+  const patched = useRef(false);
   const reverseOff = useRef(false);
+  const patchAddressId = target.kind === "address" ? target.addressId : null;
 
   const [areaCenter, setAreaCenter] = useState<LatLng | null>(null);
 
@@ -125,16 +145,6 @@ function PickerBody({
   const [deviceAck, setDeviceAck] = useState(false);
   const [locating, setLocating] = useState(false);
   const [deviceError, setDeviceError] = useState<string | null>(null);
-
-  // paste / search
-  const [pasteText, setPasteText] = useState("");
-  const [addressMode, setAddressMode] = useState(false);
-  const [pasteBusy, setPasteBusy] = useState(false);
-  const [pasteError, setPasteError] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<GeoSuggestion[]>([]);
-  const [results, setResults] = useState<GeoSearchResult[]>([]);
-  const autocompleteOff = useRef(false);
-  const lastAutoQuery = useRef("");
 
   // save
   const [saving, setSaving] = useState(false);
@@ -164,7 +174,8 @@ function PickerBody({
   // Centre when there's no pin: saved address → geo/center (pin / pincode area /
   // India; never 503). New address → a server search on its pincode + city.
   useEffect(() => {
-    if (!hasMap || geo) return;
+    // A draft that already has a pin opens centred on it: no area lookup
+    if (!hasMap || geo || initialCandidate) return;
     let alive = true;
     if (addressId) {
       centerGeo(addressId)
@@ -190,17 +201,41 @@ function PickerBody({
     return () => {
       alive = false;
     };
-  }, [hasMap, geo, areaHint, addressId]);
+  }, [hasMap, geo, areaHint, addressId, initialCandidate]);
 
   // "Near: …" under the new pin (reverse lookup; once per pin placement)
   useEffect(() => {
     setNear(null);
+    setNearPostal(null);
+    setNearLoc(null);
+    setNearDone(false);
+    setPinOffer(null);
+    setPinNotice(null);
+    setReplaceWith(null);
     if (!candidate || reverseOff.current) return;
     let alive = true;
     const t = setTimeout(() => {
-      reverseGeo(candidate.lat, candidate.lng)
-        .then((label) => alive && setNear(label))
+      reverseGeoFull(candidate.lat, candidate.lng)
+        .then(async (r) => {
+          if (!alive) return;
+          setNear(r.label);
+          setNearPostal(r.postal_code);
+          const pc = r.postal_code || r.prefill?.location?.pincode || null;
+          const want = (addressPincode || "").trim();
+          const loc = pc && (isDraft || (patchAddressId && want && pc !== want)) ? await pincodeMasterFor(pc, r.prefill?.location) : null;
+          if (!alive) return;
+          setNearLoc(loc);
+          setNearDone(true);
+          const key = `${pinKey(candidate.lat, candidate.lng)}|${want}`;
+          if (!isDraft && patchAddressId && pc && want && pc !== want && !keptPins.current.has(key)) {
+            setPinOffer({ key, postal: pc, loc, current: want });
+          } else if (!isDraft && !patchAddressId && pc && want && pc !== want) {
+            setPinNotice(`The pin is in ${pc}, but the address says ${want}. Edit the address to change it.`);
+          }
+        })
         .catch((e) => {
+          if (!alive) return;
+          setNearDone(true);
           const ge = toGeoError(e);
           if (ge.status === 503 || ge.status === 404 || ge.status === 429) reverseOff.current = true;
         });
@@ -211,32 +246,6 @@ function PickerBody({
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candidate?.lat, candidate?.lng]);
-
-  // Autocomplete as the user keeps typing an address
-  useEffect(() => {
-    if (!addressMode || autocompleteOff.current) return;
-    const q = pasteText.trim();
-    if (q.length < 4) {
-      setSuggestions([]);
-      return;
-    }
-    if (q === lastAutoQuery.current) return;
-    let alive = true;
-    const t = setTimeout(() => {
-      lastAutoQuery.current = q;
-      autocompleteGeo(q, session, addressId)
-        .then((s) => alive && setSuggestions(s || []))
-        .catch((e) => {
-          const ge = toGeoError(e);
-          if (ge.status === 503 || ge.status === 404 || ge.status === 429) autocompleteOff.current = true;
-        });
-    }, 300);
-    return () => {
-      alive = false;
-      clearTimeout(t);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pasteText, addressMode]);
 
   const marker: LatLng | null = candidate ? { lat: candidate.lat, lng: candidate.lng } : geo ? { lat: geo.lat, lng: geo.lng } : null;
   const center = marker ?? areaCenter ?? INDIA;
@@ -281,99 +290,31 @@ function PickerBody({
     );
   };
 
-  // ---------------- Paste / search ----------------
-  const runFind = async () => {
-    const text = pasteText.trim();
-    if (!text) return;
-    setPasteBusy(true);
-    setPasteError(null);
-    setSuggestions([]);
-    setResults([]);
-    let stage: "parse" | "search" = "parse";
-    try {
-      const parsed = await parseGeoText(text);
-      if (parsed.kind === "link" || parsed.kind === "coordinates") {
-        setAddressMode(false);
-        placePin({
-          method: parsed.kind,
-          lat: Number(parsed.lat),
-          lng: Number(parsed.lng),
-          ...(parsed.kind === "link" ? { link: text } : { text }),
-        });
-        return;
-      }
-      // An address (or a place-name link / plus code): server suggestions first,
-      // else up to 5 server search results, on the server's query text.
-      const query = ((parsed as { query?: string }).query || text).trim();
-      if (query !== text) setPasteText(query);
-      lastAutoQuery.current = query;
-      setAddressMode(true);
-      stage = "search";
-      let found = false;
-      if (!autocompleteOff.current && query.length >= 4) {
-        try {
-          const s = await autocompleteGeo(query, session, addressId);
-          if (s?.length) {
-            setSuggestions(s);
-            found = true;
-          }
-        } catch (e) {
-          const ge = toGeoError(e);
-          if (ge.status === 503 || ge.status === 404 || ge.status === 429) autocompleteOff.current = true;
-        }
-      }
-      if (!found) {
-        const r = await searchGeo(query, addressId);
-        if (r?.length) setResults(r);
-        else setPasteError("Nothing found. Try adding the area or pincode, or paste a map link.");
-      }
-    } catch (e) {
-      const ge = toGeoError(e);
-      // Search throttled (429) = search unavailable: paste and current location still work
-      setPasteError(stage === "search" && ge.status === 429 ? "Address search isn't available right now; paste a link or coordinates, or use current location." : ge.message);
-    } finally {
-      setPasteBusy(false);
-    }
-  };
-
-  const chooseSuggestion = async (s: GeoSuggestion) => {
-    setPasteBusy(true);
-    setPasteError(null);
-    try {
-      const p = await placeGeo(s.place_id, session);
-      setSuggestions([]);
-      placePin({ method: "search", lat: p.lat, lng: p.lng, text: pasteText.trim(), place_id: s.place_id, label: p.label || s.label });
-    } catch (e) {
-      const ge = toGeoError(e);
-      setPasteError(ge.status === 429 ? "Address search isn't available right now; paste a link or coordinates, or use current location." : ge.message);
-    } finally {
-      setPasteBusy(false);
-    }
-  };
-
-  const chooseResult = (r: GeoSearchResult) => {
-    setResults([]);
-    placePin({
-      method: "search",
-      lat: Number(r.lat),
-      lng: Number(r.lng),
-      text: pasteText.trim(),
-      place_id: r.place_id,
-      label: r.label,
-    });
-  };
-
   // ---------------- Save ----------------
   const submit = async (flags: Partial<GeoSaveBody> = {}) => {
     if (!candidate || !editable) return;
     if (isDraft) {
-      onPicked?.(candidate);
+      // The form compares the pin's pincode with its own (Replace / Keep)
+      onPicked?.(
+        nearDone || reverseOff.current
+          ? { ...candidate, postal_checked: true, postal_code: nearPostal, postal_location: nearLoc }
+          : candidate
+      );
       onClose();
       return;
     }
     setSaving(true);
     setError(null);
     try {
+      // Replace pincode first: an address edit after the pin would mark the pin "needs checking"
+      if (replaceWith && patchAddressId && !patched.current) {
+        try {
+          await customerApi.patch(`/crm/addresses/${patchAddressId}/`, { location_id: replaceWith.id });
+          patched.current = true;
+        } catch (pe: any) {
+          toast.error(`The pincode wasn't changed: ${pe?.serverMessage || "please edit the address."}`);
+        }
+      }
       const body: GeoSaveBody = { ...candidateToBody(candidate, session), ...flags };
       const res = await saveGeo(target, body);
       const warnings: any[] = Array.isArray(res?.warnings) ? res.warnings : res?.warning ? [res.warning] : [];
@@ -381,8 +322,14 @@ function PickerBody({
         const msg = typeof w === "string" ? w : w?.detail || w?.message;
         if (msg) toast.warn(String(msg));
       });
-      toast.success("Location saved");
-      onSaved?.(res);
+      let out = res;
+      if (patched.current && replaceWith) {
+        out = { ...(res || {}), pincode_replaced: replaceWith };
+        toast.success(`Location saved. Pincode changed to ${replaceWith.pincode}.`);
+      } else {
+        toast.success("Location saved");
+      }
+      onSaved?.(out);
       onClose();
     } catch (e) {
       const ge = toGeoError(e);
@@ -525,66 +472,21 @@ function PickerBody({
               )}
 
               {tab === "paste" && (
-                <div className="space-y-2">
-                  <div className="flex gap-2">
-                    <input
-                      value={pasteText}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        // A fresh paste starts over (parse again first)
-                        if (Math.abs(v.length - pasteText.length) > 5) {
-                          setAddressMode(false);
-                          setSuggestions([]);
-                          setResults([]);
-                        }
-                        setPasteText(v);
-                        setPasteError(null);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          runFind();
-                        }
-                      }}
-                      placeholder="Google Maps link, lat,lng or an address"
-                      className="min-w-0 flex-1 rounded-md border px-3 py-2 text-sm"
-                      aria-label="Paste a location"
-                    />
-                    <button
-                      type="button"
-                      onClick={runFind}
-                      disabled={!pasteText.trim() || pasteBusy}
-                      className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-white disabled:opacity-50"
-                    >
-                      {pasteBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                      Find
-                    </button>
-                  </div>
-                  <p className="text-xs text-gray-500">Works with WhatsApp locations, Google Maps share links, coordinates and addresses.</p>
-                  {pasteError && <p className="text-sm text-red-600">{pasteError}</p>}
-                  {(suggestions.length > 0 || results.length > 0) && (
-                    <ul className="divide-y overflow-hidden rounded-md border">
-                      {suggestions.map((s) => (
-                        <li key={s.place_id}>
-                          <button type="button" onClick={() => chooseSuggestion(s)} className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50">
-                            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
-                            <span className="min-w-0">
-                              <span className="block break-words text-gray-900">{s.label}</span>
-                              {s.secondary && <span className="block break-words text-xs text-gray-500">{s.secondary}</span>}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                      {results.map((r, i) => (
-                        <li key={`${r.place_id ?? i}`}>
-                          <button type="button" onClick={() => chooseResult(r)} className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50">
-                            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
-                            <span className="min-w-0 break-words text-gray-900">{r.label}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                <div className="space-y-1">
+                  {/* Same live search as the address form: suggestions from 3 characters */}
+                  <AddressSearchBox
+                    inPicker
+                    nearAddressId={addressId ?? null}
+                    onPick={(p) =>
+                      placePin(
+                        p.source === "suggestion"
+                          ? { method: "search", lat: p.lat, lng: p.lng, text: p.main_text, place_id: p.place_id, label: p.label }
+                          : p.source === "link"
+                            ? { method: "link", lat: p.lat, lng: p.lng, link: p.text }
+                            : { method: "coordinates", lat: p.lat, lng: p.lng, text: p.text }
+                      )
+                    }
+                  />
                 </div>
               )}
             </>
@@ -625,6 +527,28 @@ function PickerBody({
               </div>
               {candidate.label && <div className="break-words text-blue-800">{candidate.label}</div>}
               {near && <div className="break-words text-blue-800">Near: {near}</div>}
+              {pinNotice && <div className="mt-1 break-words text-amber-800">{pinNotice}</div>}
+              {pinOffer && !replaceWith && (
+                <PincodeOfferBox
+                  offer={pinOffer}
+                  busy={saving}
+                  onReplace={() => setReplaceWith(pinOffer.loc)}
+                  onKeep={() => {
+                    keptPins.current.add(pinOffer.key);
+                    setPinOffer(null);
+                  }}
+                />
+              )}
+              {replaceWith && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900">
+                  <span className="break-words">
+                    Pincode will change to {locationLabel(replaceWith)} when you confirm.
+                  </span>
+                  <button type="button" onClick={() => setReplaceWith(null)} className="min-h-[36px] underline">
+                    Undo
+                  </button>
+                </div>
+              )}
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="tabular-nums">{coordText(candidate.lat, candidate.lng)}</span>
                 <a href={viewOnMapsUrl(candidate.lat, candidate.lng)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-700 underline">

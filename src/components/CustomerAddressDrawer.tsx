@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import CommonDrawer from "./CommonDrawer";
 import { customerApi } from "../api/axios";
+import { titleCase } from "../api/geo";
 
 interface Props {
   open: boolean;
@@ -88,7 +89,7 @@ export default function CustomerAddressDrawer({
             <div className="text-sm text-gray-600">{a.line2}</div>
           )}
           <div className="text-sm text-gray-500">
-            {a.city}, {a.state} - {a.pincode}
+            {titleCase(a.city)}, {titleCase(a.state)} - {a.pincode}
           </div>
 
           {a.is_default && (

@@ -41,6 +41,10 @@ export interface GeoCandidate {
   place_id?: string;
   /** Display only: search label / "Near: …" */
   label?: string;
+  /** Picker → form only (not sent): the pin's pincode from the reverse lookup. */
+  postal_checked?: boolean;
+  postal_code?: string | null;
+  postal_location?: GeoLocationOption | null;
 }
 
 export interface GeoSaveBody {
@@ -66,7 +70,13 @@ export interface GeoSearchResult {
 export interface GeoSuggestion {
   place_id: string;
   label: string;
+  /** Bold first line (society / building name) */
+  main_text?: string;
+  /** Grey second line (area, city) */
+  secondary_text?: string;
+  /** Older payloads */
   secondary?: string;
+  kind?: "place" | "area";
 }
 
 export interface GeoApiError {
@@ -140,14 +150,20 @@ export type ParseResult =
   | { kind: "link" | "coordinates"; lat: number; lng: number; outside_india?: boolean }
   | { kind: "address"; query?: string };
 
+/**
+ * Geo lookups are POST with a JSON body: customer text and coordinates stay
+ * out of URLs and server logs.
+ */
+function geoPost(path: "search" | "autocomplete" | "place" | "reverse" | "center", body: Record<string, unknown>): Promise<any> {
+  return customerApi.post(`/crm/geo/${path}/`, body);
+}
+
 export function parseGeoText(text: string): Promise<ParseResult> {
   return customerApi.post("/crm/geo/parse/", { text });
 }
 
 export async function searchGeo(q: string, nearAddressId?: number | null): Promise<GeoSearchResult[]> {
-  const params = new URLSearchParams({ q });
-  if (nearAddressId) params.set("near", String(nearAddressId));
-  const r: any = await customerApi.get(`/crm/geo/search/?${params.toString()}`);
+  const r: any = await geoPost("search", { q, ...(nearAddressId ? { near: nearAddressId } : {}) });
   return (r?.results ?? r ?? []) as GeoSearchResult[];
 }
 
@@ -156,35 +172,103 @@ export async function autocompleteGeo(
   session: string,
   nearAddressId?: number | null
 ): Promise<GeoSuggestion[]> {
-  const params = new URLSearchParams({ q, session });
-  if (nearAddressId) params.set("near", String(nearAddressId));
-  const r: any = await customerApi.get(`/crm/geo/autocomplete/?${params.toString()}`);
+  const r: any = await geoPost("autocomplete", { q, session, ...(nearAddressId ? { near: nearAddressId } : {}) });
   return (r?.results ?? r?.suggestions ?? r ?? []) as GeoSuggestion[];
 }
 
-export async function placeGeo(placeId: string, session: string): Promise<GeoSearchResult> {
-  const params = new URLSearchParams({ place_id: placeId, session });
-  const r: any = await customerApi.get(`/crm/geo/place/?${params.toString()}`);
+/** A pincode-master row (users_location). */
+export interface GeoLocationOption {
+  id: number;
+  pincode: string;
+  city: string;
+  state: string;
+}
+
+/** Address fields the server built from a Google place / reverse lookup. */
+export interface GeoPrefill {
+  line1?: string;
+  line2?: string;
+  pincode?: string | null;
+  location?: GeoLocationOption | null;
+  location_match?: "exact" | "reverse" | "none";
+}
+
+export interface GeoPlace extends GeoSearchResult {
+  kind?: "place" | "area";
+  prefill?: GeoPrefill | null;
+}
+
+export async function placeGeo(placeId: string, session: string, mainText?: string | null): Promise<GeoPlace> {
+  const r: any = await geoPost("place", { place_id: placeId, session, ...(mainText ? { main_text: mainText.slice(0, 120) } : {}) });
   return {
     lat: Number(r.lat),
     lng: Number(r.lng),
     label: r.label || r.formatted_address || r.address || "",
     place_id: placeId,
+    kind: r.kind,
+    prefill: r.prefill ?? null,
   };
 }
 
 /** Where to centre the map for an address: its pin, else its pincode/city, else India. Never 503. */
 export async function centerGeo(addressId: number): Promise<{ lat: number; lng: number; zoom: number; kind: string } | null> {
-  const r: any = await customerApi.get(`/crm/geo/center/?near=${encodeURIComponent(String(addressId))}`);
+  const r: any = await geoPost("center", { near: addressId });
   if (r == null || typeof r.lat !== "number") return null;
   return { lat: r.lat, lng: r.lng, zoom: Number(r.zoom) || 14, kind: r.kind || "area" };
 }
 
 export async function reverseGeo(lat: number, lng: number): Promise<string | null> {
-  const params = new URLSearchParams({ lat: lat.toFixed(6), lng: lng.toFixed(6) });
-  const r: any = await customerApi.get(`/crm/geo/reverse/?${params.toString()}`);
-  return r?.label || r?.formatted_address || r?.address || null;
+  return (await reverseGeoFull(lat, lng)).label;
 }
+
+/** "Near: …" label, the point's pincode and (no `near`) an address prefill without line1. */
+export async function reverseGeoFull(
+  lat: number,
+  lng: number
+): Promise<{ label: string | null; postal_code: string | null; prefill: GeoPrefill | null }> {
+  const r: any = await geoPost("reverse", { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) });
+  return {
+    label: r?.label || r?.formatted_address || null,
+    postal_code: r?.postal_code || null,
+    prefill: r?.prefill ?? null,
+  };
+}
+
+/**
+ * The pin's pincode → our pincode master row. Uses the reverse prefill's
+ * location; when it has none, the same pincode lookup the address form uses
+ * (exact pincode match only). null = not in our master.
+ */
+/**
+ * Exact pincode → our pincode master row (pincodes are unique in the master).
+ * Uses the existing location search (substring match) and keeps only the row
+ * whose pincode equals the 6 digits. null = not in our master; throws on network errors.
+ */
+export async function findPincode(pincode: string): Promise<GeoLocationOption | null> {
+  const pc = String(pincode || "").trim();
+  if (!/^\d{6}$/.test(pc)) return null;
+  const r: any = await customerApi.get(`/client/location/?search=${encodeURIComponent(pc)}`);
+  const list: GeoLocationOption[] = r?.results || r?.data?.results || r?.data || [];
+  return (Array.isArray(list) ? list : []).find((x) => String(x.pincode) === pc) || null;
+}
+
+/** The pin's pincode → master row: the reverse prefill's location, else findPincode. */
+export async function pincodeMasterFor(
+  postal: string | null,
+  loc: GeoLocationOption | null | undefined
+): Promise<GeoLocationOption | null> {
+  if (loc && loc.id && (!postal || loc.pincode === postal)) return loc;
+  if (!postal) return null;
+  try {
+    return await findPincode(postal);
+  } catch {
+    return null;
+  }
+}
+
+/** Pin pincode vs form pincode: "same", "fill" (form empty) or "offer". */
+export type PincodeOffer = { key: string; postal: string; loc: GeoLocationOption | null; current: string };
+export const pinKey = (lat: number, lng: number) => `${lat.toFixed(5)},${lng.toFixed(5)}`;
 
 // ------------------------------------------------------------
 // Writes
@@ -316,4 +400,26 @@ export function isAdminUser(): boolean {
   } catch {
     return false;
   }
+}
+
+/** "BENGALURU URBAN" → "Bengaluru Urban" (pincode master is India Post capitals). */
+export function titleCase(v?: string | null): string {
+  return (v || "")
+    .toLowerCase()
+    .replace(/(^|[\s\-/(.])([a-z])/g, (_m, p: string, c: string) => p + c.toUpperCase());
+}
+
+/** "560048, Bengaluru Urban, Karnataka" */
+export function locationLabel(l?: { pincode?: string; city?: string; state?: string } | null): string {
+  if (!l) return "";
+  return [l.pincode, titleCase(l.city), titleCase(l.state)].filter(Boolean).join(", ");
+}
+
+/** Join flat / house no. onto line1 ("A-1203, Prestige …"), capped at 255. */
+export function joinLine1(flat: string, line1: string): string {
+  const f = flat.trim();
+  const l = line1.trim();
+  // Not added again when line1 already starts with it
+  if (f && l.toLowerCase().startsWith(f.toLowerCase())) return l.slice(0, 255);
+  return (f && l ? `${f}, ${l}` : f || l).slice(0, 255);
 }

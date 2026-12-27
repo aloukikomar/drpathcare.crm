@@ -8,6 +8,7 @@ import {
     CalendarIcon,
 } from "lucide-react";
 import type { ItemRow } from "../../pages/BookingCreate";
+import { titleCase } from "../../api/geo";
 
 interface Props {
     mode: "create" | "edit";
@@ -176,7 +177,7 @@ const ReviewSection: React.FC<Props> = ({
                             <p className="font-semibold">{address.line1}</p>
                             {address.line2 && <p>{address.line2}</p>}
                             <p className="text-gray-600">
-                                {address.city}, {address.state} – {address.pincode}
+                                {titleCase(address.city)}, {titleCase(address.state)} – {address.pincode}
                             </p>
                         </div>
                     ) : (

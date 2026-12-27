@@ -5,6 +5,7 @@ import TabNavigation from "../components/TabNavigation";
 import DataTable from "../components/DataTable";
 import FormDrawer from "../components/FormDrawer";
 import AddressDrawer from "../components/drawer/AddressDrawer";
+import { toast } from "react-toastify";
 import type { FormField } from "../components/FormDrawer";
 import { Pencil, PhoneOutgoing } from "lucide-react";
 import { customerApi } from "../api/axios";
@@ -445,9 +446,11 @@ const Customers: React.FC = () => {
         onClose={() => setAddressDrawerOpen(false)}
         address={selectedAddress}
         // customerId={addressCreateCustomerId}
-        onSaved={() => {
+        onSaved={(_a: any, extra?: { geoNote?: string | null }) => {
           setAddressDrawerOpen(false);
           refreshTable();
+          // Address saved but its pin didn't: say so (no alert())
+          if (extra?.geoNote) toast.warn(extra.geoNote);
         }}
       />
     </div>

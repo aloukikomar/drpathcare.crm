@@ -1,8 +1,10 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { customerApi } from "../../api/axios";
 import FormDrawer from "../FormDrawer";
-import { Pencil, User, Phone, Mail } from "lucide-react";
+import { Pencil, User, Phone, Mail, MapPin, MapPinOff, AlertTriangle } from "lucide-react";
 import AddressDrawer from "../drawer/AddressDrawer";
+import LocationPickerDialog from "../location/LocationPickerDialog";
+import { titleCase } from "../../api/geo";
 
 /**
  * Address shape — allow optional fields while creating
@@ -16,6 +18,9 @@ interface Address {
   state?: string;
   pincode?: string;
   is_default?: boolean;
+  geo?: any;
+  geo_can_edit?: boolean;
+  geo_edit_reason?: string | null;
 }
 
 interface Props {
@@ -49,6 +54,10 @@ const CustomerDetailsSection: React.FC<Props> = ({
   }>({ open: false, editing: null });
 
   const [addCustomerDrawer, setAddCustomerDrawer] = useState(false);
+  // Pin: "Add pin" on the selected card, and notes when a pin save failed
+  const [pinFor, setPinFor] = useState<Address | null>(null);
+  const [geoNotes, setGeoNotes] = useState<Record<number, string>>({});
+  const [reloadAddr, setReloadAddr] = useState(0);
   const [editCustomerDrawer, setEditCustomerDrawer] = useState(false);
 
   // compute age safely
@@ -85,7 +94,7 @@ const CustomerDetailsSection: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [customer]);
+  }, [customer, reloadAddr]);
 
   const getUserRole = () => {
     const user = localStorage.getItem('user')
@@ -236,10 +245,46 @@ const CustomerDetailsSection: React.FC<Props> = ({
                   {addr.line2 && <p className="text-sm text-gray-600">{addr.line2}</p>}
 
                   <p className="text-sm mt-1">
-                    {(addr.city ?? "") + (addr.state ? `, ${addr.state}` : "") + (addr.pincode ? ` – ${addr.pincode}` : "")}
+                    {titleCase(addr.city ?? "") + (addr.state ? `, ${titleCase(addr.state)}` : "") + (addr.pincode ? ` – ${addr.pincode}` : "")}
                   </p>
 
                   {addr.is_default && <p className="text-xs text-green-600 mt-1">✓ Default</p>}
+
+                  {/* Pin status (older API without geo: nothing) */}
+                  {"geo" in addr && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {addr.geo ? (
+                        addr.geo.stale ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800 border border-amber-200">
+                            <AlertTriangle className="h-3 w-3" /> Pin needs checking
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-700 border border-green-200">
+                            <MapPin className="h-3 w-3" /> Pin set
+                          </span>
+                        )
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 border">
+                          <MapPinOff className="h-3 w-3" /> No pin
+                        </span>
+                      )}
+                      {selected && !addr.geo && addr.geo_can_edit !== false && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPinFor(addr);
+                          }}
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded border border-primary px-2 text-xs font-medium text-primary"
+                        >
+                          <MapPin className="h-3 w-3" /> Add pin
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {addr.id != null && geoNotes[addr.id] && (
+                    <p className="mt-2 text-xs text-amber-800">{geoNotes[addr.id]}</p>
+                  )}
                 </div>
               );
             })}
@@ -356,7 +401,16 @@ const CustomerDetailsSection: React.FC<Props> = ({
         onClose={() => setAddressDrawer({ open: false, editing: null })}
         address={addressDrawer.editing ?? { customer: customer?.id }}
         customerId={customer?.id ?? null}
-        onSaved={(savedAddr: Address) => {
+        onSaved={(savedAddr: Address, extra) => {
+          if (savedAddr?.id != null) {
+            const id = savedAddr.id;
+            setGeoNotes((n) => {
+              const copy = { ...n };
+              if (extra?.geoNote) copy[id] = extra.geoNote;
+              else delete copy[id];
+              return copy;
+            });
+          }
           setAddresses((prev) => {
             const idx = prev.findIndex((a) => a.id === savedAddr.id);
             if (idx !== -1) {
@@ -371,6 +425,36 @@ const CustomerDetailsSection: React.FC<Props> = ({
           setAddressDrawer({ open: false, editing: null });
         }}
       />
+      {/* "Add pin" on the selected address (address route) */}
+      {pinFor?.id != null && (
+        <LocationPickerDialog
+          open
+          onClose={() => setPinFor(null)}
+          target={{ kind: "address", addressId: pinFor.id }}
+          addressId={pinFor.id}
+          geo={pinFor.geo ?? null}
+          canEdit={pinFor.geo_can_edit !== false}
+          editReason={pinFor.geo_edit_reason}
+          addressPincode={pinFor.pincode ?? null}
+          addressText={[pinFor.line1, pinFor.line2, pinFor.city, pinFor.pincode].filter(Boolean).join(", ")}
+          onSaved={async () => {
+            const id = pinFor.id as number;
+            setGeoNotes((n) => {
+              const c = { ...n };
+              delete c[id];
+              return c;
+            });
+            try {
+              const fresh = await customerApi.get(`/crm/addresses/${id}/`);
+              const a = fresh.data ?? fresh;
+              setAddresses((prev) => prev.map((x) => (x.id === id ? a : x)));
+              if (address?.id === id) onSelectAddress(a);
+            } catch {
+              setReloadAddr((k) => k + 1);
+            }
+          }}
+        />
+      )}
     </section>
   );
 };

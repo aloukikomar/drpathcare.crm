@@ -113,6 +113,7 @@ export default function LocationCard({ address, bookingId, directions, onChanged
         startWithRemove={picker === "remove"}
         areaHint={area || null}
         addressText={addressText}
+        addressPincode={pincode || null}
         onSaved={(res) => onChanged?.(res)}
       />
     </div>
