@@ -25,6 +25,8 @@ import Sidebar from "../components/Sidebar";
 import DataTable from "../components/DataTable";
 import UserAvatar from "../components/UserAvatar";
 import RowActionsMenu, { type RowAction } from "../components/RowActionsMenu";
+import { callErrorText, connectCall, useCallViaTl, viaTlSuccessText } from "../api/calls";
+import { PhoneViaTlIcon } from "../components/calls/CallViaTlButton";
 import StaffFilterControls from "../components/StaffFilterControls";
 import { useStaffFilter } from "../hooks/useStaffFilter";
 import { customerApi } from "../api/axios";
@@ -256,15 +258,17 @@ const LeadsPage: React.FC = () => {
   };
 
   // ---------------- actions ----------------
-  const placeCall = async (lead: LeadRef) => {
+  const viaTl = useCallViaTl();
+  const placeCall = async (lead: LeadRef, via?: "tl") => {
     if (calling) return;
     setCalling(true);
     try {
-      await customerApi.post("/calls/connect/", { call_type: "lead", lead_id: lead.id });
-      toast.info("Calling… your phone will ring");
+      const res: any = await connectCall({ call_type: "lead", lead_id: lead.id }, via);
+      if (via) toast.info(viaTlSuccessText((res?.data ?? res)?.via_name || viaTl?.name));
+      else toast.info("Calling… your phone will ring");
       setLogDlg({ lead, kind: "call" });
     } catch (err: any) {
-      toast.error(`Couldn't place the call: ${errorMessage(err, "server error")}`);
+      toast.error(via ? callErrorText(err) : `Couldn't place the call: ${errorMessage(err, "server error")}`);
     } finally {
       setCalling(false);
     }
@@ -283,6 +287,9 @@ const LeadsPage: React.FC = () => {
     switch (action) {
       case "call":
         placeCall(lead);
+        break;
+      case "call_tl":
+        placeCall(lead, "tl");
         break;
       case "log":
         setLogDlg({ lead, kind: isOpenStatus(lead.status) ? "call" : "note" });
@@ -311,6 +318,7 @@ const LeadsPage: React.FC = () => {
   // ---------------- columns ----------------
   const ACTION_HOVER: Record<string, string> = {
     call: "hover:bg-green-50",
+    call_tl: "hover:bg-green-50",
     log: "hover:bg-blue-50",
     edit: "hover:bg-gray-100",
     convert: "hover:bg-emerald-50",
@@ -455,6 +463,10 @@ const LeadsPage: React.FC = () => {
         const actions: RowAction[] = [
           { key: "call", label: "Call", icon: PhoneOutgoing, color: "text-green-600", disabled: !open || calling,
             disabledHint: open ? "Calling…" : "Closed", onClick: () => placeCall(row) },
+          ...(viaTl && open
+            ? [{ key: "call_tl", label: `Call via TL${viaTl.name ? ` · ${viaTl.name}` : ""}`, icon: PhoneViaTlIcon, color: "text-green-600",
+                disabled: calling, disabledHint: "Calling…", onClick: () => placeCall(row, "tl") }]
+            : []),
           { key: "log", label: open ? "Log activity" : "Add note", icon: MessageSquarePlus, color: "text-blue-600",
             onClick: () => setLogDlg({ lead: row, kind: open ? "call" : "note" }) },
           { key: "edit", label: "Edit", icon: Pencil, color: "text-gray-700", disabled: !open,

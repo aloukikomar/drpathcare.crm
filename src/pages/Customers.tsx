@@ -9,6 +9,7 @@ import { toast } from "react-toastify";
 import type { FormField } from "../components/FormDrawer";
 import { Pencil, PhoneOutgoing } from "lucide-react";
 import { customerApi } from "../api/axios";
+import CallViaTlButton from "../components/calls/CallViaTlButton";
 
 const Customers: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -231,6 +232,7 @@ const Customers: React.FC = () => {
           >
             <PhoneOutgoing className="w-5 h-5 text-gray-600 hover:text-primary " />
           </button>
+          <CallViaTlButton payload={{ call_type: "customer", user_id: row.id }} />
 
           <button
             className="p-1 hover:bg-gray-100 rounded"

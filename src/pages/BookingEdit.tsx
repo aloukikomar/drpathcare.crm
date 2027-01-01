@@ -22,8 +22,11 @@ import { Home, TestTube2, ClipboardCheck, FileText, IndianRupee, Pencil, PhoneOu
 import FormDrawer from "../components/FormDrawer";
 import CommonDrawer from "../components/CommonDrawer";
 import BookingEditDrawer from "../components/BookingEditDrawer";
-import LocationCard from "../components/location/LocationCard";
-import { directionsFor } from "../api/geo";
+import CallViaTlButton from "../components/calls/CallViaTlButton";
+import ChangeAddressConfirm from "../components/location/ChangeAddressConfirm";
+import AddressLocationActions from "../components/location/AddressLocationActions";
+import { bookingPinEditable, changeBookingAddress, getBookingMap, phleboOnTheWay, type BookingMap } from "../api/phleboTracker";
+import { toast } from "react-toastify";
 
 const ALL_TABS = [
 
@@ -323,11 +326,84 @@ const BookingEdit: React.FC = () => {
                       }
                     : b
             );
-            setAddress((a: any) => (a && data.address_detail && a.id === data.address_detail.id ? data.address_detail : a));
+            // Same address: fresh pin fields. A different one (changed from the Map drawer): follow it.
+            setAddress((a: any) => data.address_detail ?? a);
         } catch (err) {
             console.error("Failed to refresh location", err);
         }
     };
+
+    // Change-address rules + live stage from the booking map endpoint
+    const [mapInfo, setMapInfo] = useState<BookingMap | null>(null);
+    const [mapTick, setMapTick] = useState(0);
+    useEffect(() => {
+        let alive = true;
+        getBookingMap(id as string)
+            .then((m) => alive && setMapInfo(m))
+            .catch(() => alive && setMapInfo(null));
+        return () => {
+            alive = false;
+        };
+    }, [id, mapTick]);
+
+    const afterLocationChange = () => {
+        refreshLocation();
+        setMapTick((k) => k + 1);
+    };
+
+    const changeSupported = typeof mapInfo?.can_change_address === "boolean";
+    const addressLockedReason =
+        changeSupported && !mapInfo?.can_change_address
+            ? mapInfo?.change_address_reason || "The visit address can't be changed now."
+            : null;
+
+    // Edit mode: picking another saved address (or a new one) saves it at once
+    // through POST crm/bookings/<id>/address/ (status unchanged, logged in history).
+    const [pendingAddress, setPendingAddress] = useState<any | null>(null);
+    const selectVisitAddress = (addr: any) => {
+        if (!addr?.id || addr.id === originalBooking?.address_detail?.id) {
+            if (addr) setAddress(addr);
+            return;
+        }
+        if (!changeSupported) {
+            toast.error("Changing the visit address isn't available yet.");
+            return;
+        }
+        if (addressLockedReason) {
+            toast.error(addressLockedReason);
+            return;
+        }
+        setPendingAddress(addr); // saved from the in-app confirm
+    };
+    const confirmVisitAddress = async (remarks: string) => {
+        const addr = pendingAddress;
+        if (!addr?.id) return;
+        try {
+            const fresh = await changeBookingAddress(String(id), addr.id, remarks || undefined);
+            if (fresh && typeof fresh === "object" && "directions_kind" in fresh) setMapInfo(fresh);
+            setAddress(addr);
+            setPendingAddress(null);
+            toast.success("Visit address changed");
+            afterLocationChange();
+        } catch (e: any) {
+            const msg = e?.response?.data?.detail || e?.serverMessage || "Couldn't change the address";
+            throw Object.assign(new Error(msg), { serverMessage: msg }); // shown inside the dialog
+        }
+    };
+
+    // Paid / later / cancelled: chip + Map only (server flag wins when sent)
+    const pinEditable = bookingPinEditable((mapInfo as any) ?? originalBooking);
+
+    const renderLocationActions = (addr: any) =>
+        addr?.id != null && addr.id === originalBooking?.address_detail?.id ? (
+            <AddressLocationActions
+                address={originalBooking.address_detail}
+                bookingId={originalBooking.id}
+                bookingRef={originalBooking.ref_id ?? null}
+                onChanged={afterLocationChange}
+                pinEditable={pinEditable}
+            />
+        ) : null;
 
     const goNext = () => setActiveTab((t) => Math.min(t + 1, ALL_TABS.length - 1));
     const goBack = () => setActiveTab((t) => Math.max(t - 1, 0));
@@ -358,20 +434,6 @@ const BookingEdit: React.FC = () => {
                             Changes are refused until an Admin restores it (Bookings, Show inactive).
                             {originalBooking.deactivation_reason ? ` Reason: ${originalBooking.deactivation_reason}` : ""}
                         </div>
-                    )}
-                    {/* CUSTOMER LOCATION (pin + directions) */}
-                    {originalBooking.address_detail && (
-                        <LocationCard
-                            className="mb-4"
-                            address={originalBooking.address_detail}
-                            bookingId={originalBooking.id}
-                            directions={directionsFor({
-                                directions_url: originalBooking.directions_url,
-                                directions_kind: originalBooking.directions_kind,
-                                address: originalBooking.address_detail,
-                            })}
-                            onChanged={refreshLocation}
-                        />
                     )}
                     {/* TABS */}
                     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -414,6 +476,7 @@ const BookingEdit: React.FC = () => {
                             >
                                 <PhoneOutgoing className="w-5 h-5 text-gray-600 hover:text-primary" />
                             </button>
+                            <CallViaTlButton payload={{ call_type: "booking", booking_id: originalBooking.id }} />
 
                             <button
                                 className="p-1 rounded-md hover:bg-gray-100 cursor-pointer" title="Edit"
@@ -480,7 +543,10 @@ const BookingEdit: React.FC = () => {
                                 customer={customer}
                                 address={address}
                                 onSelectCustomer={setCustomer}
-                                onSelectAddress={setAddress}
+                                onSelectAddress={selectVisitAddress}
+                                renderSelectedActions={renderLocationActions}
+                                pinEditable={pinEditable}
+                                addressLockedReason={addressLockedReason}
                                 onContinue={goNext}
                                 onOpenSelectCustomer={() => { }}
                             />
@@ -523,6 +589,7 @@ const BookingEdit: React.FC = () => {
                                 finalAmount={finalAmount}
                                 onBack={goBack}
                                 originalBooking={originalBooking}
+                                addressActions={renderLocationActions(address)}
                                 onSubmit={() => setDrawerChanges(true)}
                                 isLoading={isLoading}
                             />
@@ -663,6 +730,15 @@ const BookingEdit: React.FC = () => {
         variant="timeline"
         groupLabel={historyDayLabel}
 
+            />
+
+            {/* Change the visit address (selected card / + Add Address) */}
+            <ChangeAddressConfirm
+                target={pendingAddress}
+                refText={originalBooking.ref_id}
+                onTheWay={phleboOnTheWay(mapInfo)}
+                onCancel={() => setPendingAddress(null)}
+                onConfirm={confirmVisitAddress}
             />
         </div>
     );

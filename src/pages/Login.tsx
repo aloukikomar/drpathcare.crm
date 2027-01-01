@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { clearUserSessionCaches } from "../utils/sessionCaches";
 import { globalApi } from "../api/axios";
 import { useNavigate } from "react-router-dom";
 
@@ -74,6 +75,7 @@ export default function LoginPage() {
       localStorage.setItem("access", data.access);
       localStorage.setItem("refresh", data.refresh);
       localStorage.setItem("user", JSON.stringify(data.user));
+      clearUserSessionCaches();
 
       navigate("/dashboard");
     } catch (err: any) {
@@ -104,6 +106,7 @@ export default function LoginPage() {
       localStorage.setItem("access", data.access);
       localStorage.setItem("refresh", data.refresh);
       localStorage.setItem("user", JSON.stringify(data.user));
+      clearUserSessionCaches();
 
       navigate("/dashboard");
     } catch (err: any) {

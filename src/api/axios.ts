@@ -1,4 +1,5 @@
 import axios from "axios";
+import { clearUserSessionCaches } from "../utils/sessionCaches";
 import type { AxiosError, AxiosRequestConfig, AxiosResponse } from "axios";
 
 const BASE_URL =
@@ -85,6 +86,7 @@ function createAxiosInstance(): TypedAxios {
         localStorage.removeItem("user");
         localStorage.removeItem("access");
         localStorage.removeItem("refresh");
+        clearUserSessionCaches();
         window.location.href = "/";
         (error as any).serverMessage = "Unauthorized";
         return Promise.reject(error);

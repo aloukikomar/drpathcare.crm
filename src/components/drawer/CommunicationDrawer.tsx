@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Phone, MessageSquare, X } from 'lucide-react';
 import { customerApi } from '../../api/axios';
+import CallViaTlButton from '../calls/CallViaTlButton';
 
 // 1. Define the Payload interface to fix the .booking_id errors
 interface CallPayload {
@@ -57,7 +58,7 @@ export const CommunicationDrawer: React.FC<DrawerProps>= ({
     <>
       <div className="fixed inset-0 bg-black/40 z-40" onClick={onClose} />
       
-      <div className="fixed right-0 top-0 h-full w-80 bg-white z-50 shadow-2xl p-6">
+      <div className="fixed right-0 top-0 h-full w-80 max-w-full bg-white z-50 shadow-2xl p-6">
         <div className="flex justify-between items-center mb-8">
           <h2 className="text-xl font-bold">Contact Customer</h2>
           <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-full">
@@ -75,6 +76,14 @@ export const CommunicationDrawer: React.FC<DrawerProps>= ({
           >
             {loadingType === 'booking' ? "Connecting..." : <><Phone size={18} /> Call Customer</>}
           </button>
+
+          {/* Rings the agent's Team Lead first, then the customer (hidden unless available) */}
+          {(bookingId || enquiryId) && (
+            <CallViaTlButton
+              variant="full"
+              payload={bookingId ? { call_type: 'booking', booking_id: bookingId } : { call_type: 'enquiry', enquiry_id: enquiryId }}
+            />
+          )}
 
           {bookingId && (
             <button

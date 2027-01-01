@@ -1,9 +1,12 @@
 // Location card for a booking (BookingEdit) or a saved address (AddressDrawer).
 // Shows the saved pin summary, the "needs checking" notice, and the buttons:
 // Directions · View on map · Set / Replace location · Remove location (Admin).
+// On a booking (bookingId set) "Map" replaces Directions and View on map: it
+// opens the booking Map drawer (pin, live phlebo, Directions).
 import { useState } from "react";
-import { Eye, MapPin, MapPinOff, Navigation, Trash2 } from "lucide-react";
+import { Eye, Map as MapIcon, MapPin, MapPinOff, Navigation, Trash2 } from "lucide-react";
 import LocationPickerDialog, { StaleNotice } from "./LocationPickerDialog";
+import BookingMapDrawer from "./BookingMapDrawer";
 import { geoSummary, openDirections, type DirectionsKind, type Geo } from "../../api/geo";
 
 export function DirectionsButton({ url, kind, className = "" }: { url: string | null; kind: DirectionsKind; className?: string }) {
@@ -33,13 +36,16 @@ interface Props {
   bookingId?: number | string | null;
   /** Directions for this booking / address; omit to hide the button. */
   directions?: { url: string | null; kind: DirectionsKind } | null;
+  /** Booking ref for the Map drawer header. */
+  bookingRef?: string | null;
   /** After a save or remove; the parent refetches. */
   onChanged?: (res: any) => void;
   className?: string;
 }
 
-export default function LocationCard({ address, bookingId, directions, onChanged, className = "" }: Props) {
+export default function LocationCard({ address, bookingId, bookingRef, directions, onChanged, className = "" }: Props) {
   const [picker, setPicker] = useState<null | "edit" | "view" | "remove">(null);
+  const [mapOpen, setMapOpen] = useState(false);
 
   if (!address?.id) return null;
   // Older API without geo fields: hide the feature (rollback-safe)
@@ -68,15 +74,30 @@ export default function LocationCard({ address, bookingId, directions, onChanged
       {geo?.stale && <StaleNotice />}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        {directions && <DirectionsButton url={directions.url} kind={directions.kind} />}
-        {geo && (
+        {bookingId ? (
           <button
             type="button"
-            onClick={() => setPicker("view")}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm text-gray-700 hover:bg-gray-50"
+            onClick={() => setMapOpen(true)}
+            title={geo ? "Map: pin, phlebo during the visit, Directions" : "Map (address only): no pin saved"}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 text-sm font-medium ${
+              geo ? "bg-green-600 text-white hover:bg-green-700" : "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+            }`}
           >
-            <Eye className="h-4 w-4" /> View on map
+            <MapIcon className="h-4 w-4" /> {geo ? "Map" : "Map (address only)"}
           </button>
+        ) : (
+          <>
+            {directions && <DirectionsButton url={directions.url} kind={directions.kind} />}
+            {geo && (
+              <button
+                type="button"
+                onClick={() => setPicker("view")}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-gray-300 px-3 text-sm text-gray-700 hover:bg-gray-50"
+              >
+                <Eye className="h-4 w-4" /> View on map
+              </button>
+            )}
+          </>
         )}
         <button
           type="button"
@@ -116,6 +137,15 @@ export default function LocationCard({ address, bookingId, directions, onChanged
         addressPincode={pincode || null}
         onSaved={(res) => onChanged?.(res)}
       />
+      {bookingId && (
+        <BookingMapDrawer
+          open={mapOpen}
+          bookingId={bookingId}
+          refId={bookingRef ?? null}
+          onClose={() => setMapOpen(false)}
+          onChanged={() => onChanged?.(null)}
+        />
+      )}
     </div>
   );
 }

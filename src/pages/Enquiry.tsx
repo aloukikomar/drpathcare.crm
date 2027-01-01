@@ -7,6 +7,7 @@ import EnquiryToCustomerDrawer from "../components/drawer/EnquiryToCustomerDrawe
 
 import { Pencil, PhoneOutgoing, Target, UserPlus } from "lucide-react";
 import { customerApi } from "../api/axios";
+import CallViaTlButton from "../components/calls/CallViaTlButton";
 import { useNavigate } from "react-router-dom";
 import LeadDialog, { BTN_SECONDARY } from "../components/leads/LeadDialog";
 import DuplicateLeadBanner from "../components/leads/DuplicateLeadBanner";
@@ -167,6 +168,7 @@ const Enquiry: React.FC = () => {
           >
             <PhoneOutgoing className="w-5 h-5 text-gray-600 hover:text-primary " />
           </button>
+          <CallViaTlButton payload={{ call_type: "enquiry", enquiry_id: row.id }} />
           {/* Update Status */}
           <button
             className="p-1 rounded hover:bg-gray-100"

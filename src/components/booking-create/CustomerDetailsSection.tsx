@@ -33,6 +33,13 @@ interface Props {
 
   onContinue: () => void;
   onOpenSelectCustomer: () => void;
+
+  /** Edit mode: the selected card's location actions (pin chip, Map, Add/Update pin, Remove). */
+  renderSelectedActions?: (addr: Address) => React.ReactNode;
+  /** Edit mode: why the visit address can't be changed now (cards can't be picked). */
+  addressLockedReason?: string | null;
+  /** Booking edit: false from payment_collected on / cancelled; hides Add/Update pin. */
+  pinEditable?: boolean;
 }
 
 const CustomerDetailsSection: React.FC<Props> = ({
@@ -43,6 +50,9 @@ const CustomerDetailsSection: React.FC<Props> = ({
   onSelectAddress,
   onContinue,
   onOpenSelectCustomer,
+  renderSelectedActions,
+  addressLockedReason = null,
+  pinEditable = true,
 }) => {
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [loadingAddresses, setLoadingAddresses] = useState(false);
@@ -218,16 +228,24 @@ const CustomerDetailsSection: React.FC<Props> = ({
             </button>
           </div>
 
+          {addressLockedReason && (
+            <p className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">{addressLockedReason}</p>
+          )}
           {loadingAddresses && <div className="text-sm text-gray-500 py-2">Loading…</div>}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {addresses.map((addr) => {
               const selected = address?.id === addr.id;
+              const locked = !!addressLockedReason && !selected;
               return (
                 <div
                   key={addr.id}
-                  onClick={() => onSelectAddress(addr)}
-                  className={`relative border rounded-lg p-3 cursor-pointer transition ${selected ? "border-indigo-600 shadow" : "border-gray-300 hover:border-indigo-500"
+                  onClick={() => {
+                    if (!locked) onSelectAddress(addr);
+                  }}
+                  aria-disabled={locked || undefined}
+                  title={locked ? addressLockedReason ?? undefined : undefined}
+                  className={`relative min-w-0 border rounded-lg p-3 transition ${locked ? "cursor-not-allowed opacity-70" : "cursor-pointer"} ${selected ? "border-indigo-600 shadow" : "border-gray-300 hover:border-indigo-500"
                     }`}
                 >
                   <button
@@ -241,8 +259,8 @@ const CustomerDetailsSection: React.FC<Props> = ({
                     <Pencil className="w-4 h-4 text-gray-600" />
                   </button>
 
-                  <p className="font-medium">{addr.line1}</p>
-                  {addr.line2 && <p className="text-sm text-gray-600">{addr.line2}</p>}
+                  <p className="break-words pr-8 font-medium">{addr.line1}</p>
+                  {addr.line2 && <p className="break-words text-sm text-gray-600">{addr.line2}</p>}
 
                   <p className="text-sm mt-1">
                     {titleCase(addr.city ?? "") + (addr.state ? `, ${titleCase(addr.state)}` : "") + (addr.pincode ? ` – ${addr.pincode}` : "")}
@@ -250,6 +268,10 @@ const CustomerDetailsSection: React.FC<Props> = ({
 
                   {addr.is_default && <p className="text-xs text-green-600 mt-1">✓ Default</p>}
 
+                  {selected && renderSelectedActions ? (
+                    <div className="mt-2">{renderSelectedActions(addr)}</div>
+                  ) : (
+                  <>
                   {/* Pin status (older API without geo: nothing) */}
                   {"geo" in addr && (
                     <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -268,19 +290,21 @@ const CustomerDetailsSection: React.FC<Props> = ({
                           <MapPinOff className="h-3 w-3" /> No pin
                         </span>
                       )}
-                      {selected && !addr.geo && addr.geo_can_edit !== false && (
+                      {(renderSelectedActions ? pinEditable && addr.geo_can_edit !== false : selected && !addr.geo && addr.geo_can_edit !== false) && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             setPinFor(addr);
                           }}
-                          className="inline-flex min-h-[32px] items-center gap-1 rounded border border-primary px-2 text-xs font-medium text-primary"
+                          className="inline-flex min-h-[40px] items-center gap-1 rounded border border-primary px-2 text-xs font-medium text-primary"
                         >
-                          <MapPin className="h-3 w-3" /> Add pin
+                          <MapPin className="h-3 w-3" /> {addr.geo ? "Update pin" : "Add pin"}
                         </button>
                       )}
                     </div>
+                  )}
+                  </>
                   )}
                   {addr.id != null && geoNotes[addr.id] && (
                     <p className="mt-2 text-xs text-amber-800">{geoNotes[addr.id]}</p>
@@ -421,7 +445,11 @@ const CustomerDetailsSection: React.FC<Props> = ({
             return [savedAddr, ...prev];
           });
 
-          onSelectAddress(savedAddr);
+          // Booking edit: editing another saved address must not switch the visit
+          // address (that saves at once); a new address or the current one does.
+          const editedOther =
+            !!renderSelectedActions && addressDrawer.editing?.id != null && addressDrawer.editing.id !== address?.id;
+          if (!editedOther) onSelectAddress(savedAddr);
           setAddressDrawer({ open: false, editing: null });
         }}
       />

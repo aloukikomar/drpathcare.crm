@@ -26,6 +26,8 @@ interface Props {
     totalDiscount: number;
     finalAmount: number;
     originalBooking?: any;
+    /** Edit mode: location actions under the address (pin chip, Map, Add/Update pin, Remove). */
+    addressActions?: React.ReactNode;
 
     onAdminDiscountChange: (value: number) => void;
 
@@ -41,6 +43,7 @@ const ReviewSection: React.FC<Props> = ({
     scheduledDate,
     scheduledSlot,
     originalBooking,
+    addressActions,
     baseSum,
     offerSum,
     coreDiscount,
@@ -173,12 +176,13 @@ const ReviewSection: React.FC<Props> = ({
                     </div>
 
                     {address ? (
-                        <div className="text-sm">
-                            <p className="font-semibold">{address.line1}</p>
-                            {address.line2 && <p>{address.line2}</p>}
+                        <div className="min-w-0 flex-1 text-sm">
+                            <p className="break-words font-semibold">{address.line1}</p>
+                            {address.line2 && <p className="break-words">{address.line2}</p>}
                             <p className="text-gray-600">
                                 {titleCase(address.city)}, {titleCase(address.state)} – {address.pincode}
                             </p>
+                            {addressActions && <div className="mt-3">{addressActions}</div>}
                         </div>
                     ) : (
                         <p className="text-sm text-gray-400">No address selected</p>

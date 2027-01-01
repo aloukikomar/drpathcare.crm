@@ -11,12 +11,14 @@ import {
   FileText,
   Settings,
   Target,
+  Radar,
   X,
 } from "lucide-react";
 
 import { hasPermission } from "../utils/hasPermission";
 import type { PermissionKey } from "../utils/permissions";
 import { canAccessLeads } from "../utils/leads";
+import { getTrackerAccess } from "../api/phleboTracker";
 
 /* ===================== COLORS ===================== */
 const PRIMARY = "#635bff";
@@ -39,6 +41,8 @@ interface MenuItem {
   permission?: PermissionKey;
   /** Opt-in extra access check (e.g. role-based); item is disabled when it returns false. */
   allow?: (user: any) => boolean;
+  /** Shown only when the server says so (e.g. the phlebo tracker). */
+  serverGate?: "phleboTracker";
 }
 
 /* ===================== MENU CONFIG ===================== */
@@ -49,6 +53,7 @@ const menuItems: MenuItem[] = [
   { icon: MessageSquare, label: "Enquiry", path: "/enquiry" },
   { icon: IndianRupee, label: "Incentives", path: "/incentives" },
   { icon: Users, label: "Customers", path: "/customers", permission: "customers" },
+  { icon: Radar, label: "Phlebo tracker", path: "/phlebo-tracker", serverGate: "phleboTracker" },
   { icon: Users, label: "Old Leads", path: "/old-leads", permission: "old_leads" },
   { icon: TestTube, label: "Lab Products", path: "/lab-products", permission: "lab_products" },
   { icon: Bell, label: "Notifications", path: "/notifications", permission: "notifications" },
@@ -63,6 +68,18 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
   const rawUser = localStorage.getItem("user");
   const user = rawUser ? JSON.parse(rawUser) : null;
+
+  // Phlebo tracker menu: view_all users and managers with phlebos below them,
+  // only while tracking is on (the server decides; cached for the session).
+  const [trackerOk, setTrackerOk] = useState(false);
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    getTrackerAccess().then((a) => alive && setTrackerOk(!!a?.tracking_enabled && !!a?.can_view));
+    return () => {
+      alive = false;
+    };
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Desktop rail: expand only when hovering a menu icon (after a short delay),
   // stay open while the pointer is anywhere on the sidebar, collapse on leave.
@@ -152,8 +169,9 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         {/* ===================== MENU ===================== */}
         <nav className="p-4 lg:px-3">
           <ul className="space-y-2 lg:space-y-1">
-            {menuItems.map(({ icon: Icon, label, path, permission, allow }) => {
+            {menuItems.map(({ icon: Icon, label, path, permission, allow, serverGate }) => {
               const isActive = location.pathname.startsWith(path);
+              if (serverGate === "phleboTracker" && !trackerOk) return null;
               // items with an `allow` check (Leads) are hidden, not greyed out
               if (allow && !allow(user)) return null;
               const allowed = !permission || hasPermission(user, permission);

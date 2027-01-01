@@ -21,6 +21,7 @@ import NotFound from "./src/pages/NotFound";
 import Incentives from "./src/pages/Incentives"
 import OldLeads from "./src/pages/OldLeads"
 import Leads from "./src/pages/Leads";
+import PhleboTracker from "./src/pages/PhleboTracker";
 
 import ProtectedRoute from "./src/components/ProtectedRoute";
 import { PERMISSIONS } from "./src/utils/permissions";
@@ -144,6 +145,15 @@ const App: React.FC = () => {
               element={
                 <ProtectedRoute permission={PERMISSIONS.OLD_LEADS}>
                   <OldLeads />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/phlebo-tracker"
+              element={
+                <ProtectedRoute>
+                  <PhleboTracker />
                 </ProtectedRoute>
               }
             />

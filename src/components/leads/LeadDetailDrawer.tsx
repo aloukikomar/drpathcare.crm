@@ -40,8 +40,10 @@ import {
 } from "../../utils/leads";
 import { CreatedByMeChip, FollowUpChip, LeadStatusPill } from "./LeadBadges";
 import LeadActivityItem from "./LeadActivityItem";
+import { useCallViaTl } from "../../api/calls";
+import { PhoneViaTlIcon } from "../calls/CallViaTlButton";
 
-export type LeadDrawerAction = "call" | "log" | "edit" | "assign" | "convert" | "link" | "lost" | "reopen";
+export type LeadDrawerAction = "call" | "call_tl" | "log" | "edit" | "assign" | "convert" | "link" | "lost" | "reopen";
 
 type Props = {
   leadId: number | null;
@@ -59,6 +61,7 @@ type Props = {
  * activity timeline grouped by day. Right drawer, full width on phones.
  */
 export default function LeadDetailDrawer({ leadId, refreshKey, onClose, onAction, onDeleted, calling }: Props) {
+  const viaTl = useCallViaTl();
   const open = leadId != null;
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [activities, setActivities] = useState<LeadActivity[]>([]);
@@ -133,11 +136,14 @@ export default function LeadDetailDrawer({ leadId, refreshKey, onClose, onAction
     }
   };
 
+  const tlTitle = `Call via TL${viaTl?.name ? ` · ${viaTl.name}` : ""}: rings your Team Lead first, then the customer`;
   type Btn = { key: string; label: string; icon: LucideIcon; tone: string; onClick: () => void; disabled?: boolean; title?: string };
   const buttons: Btn[] = [];
   if (shown && perms) {
     const act = (a: LeadDrawerAction) => () => onAction(a, shown);
     if (isOpen) buttons.push({ key: "call", label: "Call", icon: PhoneOutgoing, tone: "text-green-600", onClick: act("call"), disabled: calling });
+    if (isOpen && viaTl)
+      buttons.push({ key: "call_tl", label: "Via TL", icon: PhoneViaTlIcon, tone: "text-green-600", onClick: act("call_tl"), disabled: calling, title: tlTitle });
     buttons.push({ key: "log", label: isOpen ? "Log activity" : "Add note", icon: MessageSquarePlus, tone: "text-blue-600", onClick: act("log") });
     if (perms.can_edit) buttons.push({ key: "edit", label: "Edit", icon: Pencil, tone: "text-gray-700", onClick: act("edit") });
     if (perms.can_assign) buttons.push({ key: "assign", label: "Assign", icon: UserCheck, tone: "text-violet-600", onClick: act("assign") });
@@ -249,6 +255,18 @@ export default function LeadDetailDrawer({ leadId, refreshKey, onClose, onAction
                         <PhoneOutgoing className="h-4 w-4 text-green-600" aria-hidden />
                         Call
                       </button>
+                      {viaTl && isOpen && (
+                        <button
+                          type="button"
+                          onClick={() => onAction("call_tl", shown)}
+                          disabled={calling}
+                          title={tlTitle}
+                          className="ml-1.5 inline-flex h-9 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <PhoneViaTlIcon className="h-4 w-4 text-green-600" />
+                          Via TL
+                        </button>
+                      )}
                     </div>
                   )}
                 </InfoRow>

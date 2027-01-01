@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { clearUserSessionCaches } from "../utils/sessionCaches";
 import { Menu } from "lucide-react";
 import UserPopover from "./UserPopover";
 import { useNavigate } from "react-router-dom";
@@ -49,6 +50,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle, title = "" }) => {
   // Dummy handlers (you can replace later)
   const handleSignOut = () => {
     localStorage.clear();
+    clearUserSessionCaches();
     window.location.href = "/login";
   };
 
