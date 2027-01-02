@@ -10,13 +10,18 @@ import { customerApi } from "../api/axios";
 import CallViaTlButton from "../components/calls/CallViaTlButton";
 import AskLocationButton from "../components/location/AskLocationButton";
 import { useNavigate } from "react-router-dom";
-import LeadDialog, { BTN_SECONDARY } from "../components/leads/LeadDialog";
+import LeadDialog, { BTN_PRIMARY, BTN_SECONDARY } from "../components/leads/LeadDialog";
+import FollowUpPicker from "../components/leads/FollowUpPicker";
 import DuplicateLeadBanner from "../components/leads/DuplicateLeadBanner";
 import {
   canAccessLeads,
   duplicateFromError,
   errorMessage,
+  fieldErrorsFrom,
+  followUpError,
   getStoredUser,
+  localInputToIso,
+  LABEL_CLS,
   type DuplicateError,
   type LeadDetail,
 } from "../utils/leads";
@@ -30,16 +35,40 @@ const Enquiry: React.FC = () => {
   const leadsAllowed = canAccessLeads(getStoredUser());
   const [leadBusyId, setLeadBusyId] = useState<number | null>(null);
   const [leadDup, setLeadDup] = useState<DuplicateError | null>(null);
-  const handleCreateLead = async (row: any) => {
+  // "Create lead" asks for the follow-up first (every new lead needs one)
+  const [fuRow, setFuRow] = useState<any | null>(null);
+  const [fuValue, setFuValue] = useState("");
+  const [fuError, setFuError] = useState<string | null>(null);
+  const handleCreateLead = (row: any) => {
     if (leadBusyId) return;
+    setFuValue("");
+    setFuError(null);
+    setFuRow(row);
+  };
+  const submitCreateLead = async () => {
+    const row = fuRow;
+    if (!row || leadBusyId) return;
+    const fe = fuValue ? followUpError(fuValue) : "Set a follow-up date and time.";
+    if (fe) {
+      setFuError(fe);
+      return;
+    }
     setLeadBusyId(row.id);
     try {
-      const lead = await customerApi.post<LeadDetail>("/leads/from-enquiry/", { enquiry_id: row.id });
+      const lead = await customerApi.post<LeadDetail>("/leads/from-enquiry/", {
+        enquiry_id: row.id,
+        next_follow_up_at: localInputToIso(fuValue),
+      });
+      setFuRow(null);
       setReloadKey((prev) => prev + 1);
       navigate(`/leads?open=${lead.id}`);
     } catch (err: any) {
       const dup = duplicateFromError(err);
-      if (dup) setLeadDup(dup);
+      const fields = dup ? {} : fieldErrorsFrom(err);
+      if (dup) {
+        setFuRow(null);
+        setLeadDup(dup);
+      } else if (fields.next_follow_up_at) setFuError(fields.next_follow_up_at);
       else alert("Failed to create lead: " + errorMessage(err, "server error"));
     } finally {
       setLeadBusyId(null);
@@ -267,6 +296,39 @@ const Enquiry: React.FC = () => {
           setReloadKey((prev) => prev + 1);
         }}
       />
+
+      {/* --------------------- CREATE LEAD: follow-up first --------------------- */}
+      <LeadDialog
+        open={!!fuRow}
+        title="Create lead"
+        subtitle={fuRow?.name}
+        busy={leadBusyId !== null}
+        onClose={() => setFuRow(null)}
+        footer={
+          <>
+            <button type="button" className={BTN_SECONDARY} disabled={leadBusyId !== null} onClick={() => setFuRow(null)}>
+              Cancel
+            </button>
+            <button type="button" className={BTN_PRIMARY} disabled={leadBusyId !== null} onClick={submitCreateLead}>
+              {leadBusyId !== null ? "Creating…" : "Create lead"}
+            </button>
+          </>
+        }
+      >
+        <label className={LABEL_CLS} htmlFor="enq-lead-followup">
+          Next follow-up<span className="text-red-500"> *</span>
+        </label>
+        <FollowUpPicker
+          id="enq-lead-followup"
+          showClear={false}
+          value={fuValue}
+          onChange={(v) => {
+            setFuValue(v);
+            setFuError(null);
+          }}
+          error={fuError}
+        />
+      </LeadDialog>
 
       {/* --------------------- LEAD DUPLICATE (409) --------------------- */}
       <LeadDialog

@@ -133,6 +133,8 @@ function useCheckMobile(mobile: string | null, alt: string | null, excludeId: nu
   return res;
 }
 
+const FOLLOW_UP_REQUIRED = "Set a follow-up date and time.";
+
 function Field({
   label,
   required,
@@ -270,7 +272,8 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
     if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = "Enter a valid email.";
     if (form.preferred_date && form.preferred_date < todayInput()) e.preferred_date = "Preferred date can't be in the past.";
     if (!isEdit) {
-      const fu = followUpError(form.next_follow_up_at);
+      // every new lead needs a follow-up (user rule; the API requires it too)
+      const fu = form.next_follow_up_at ? followUpError(form.next_follow_up_at) : FOLLOW_UP_REQUIRED;
       if (fu) e.next_follow_up_at = fu;
     }
     if (!isEdit && canPickOwner && !owner) e.assigned_to = "Select an owner.";
@@ -518,8 +521,10 @@ function LeadForm({ lead, onClose, onSaved, onOpenLead }: Props) {
 
           {/* 6. Next follow-up (create only) */}
           {!isEdit && (
-            <Field label="Next follow-up" error={null}>
+            <Field label="Next follow-up" required error={null} htmlFor="lead-followup">
               <FollowUpPicker
+                id="lead-followup"
+                showClear={false}
                 value={form.next_follow_up_at}
                 onChange={(v) => set("next_follow_up_at", v)}
                 error={errors.next_follow_up_at}
