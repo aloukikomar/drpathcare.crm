@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Phone, MessageSquare, X } from 'lucide-react';
 import { customerApi } from '../../api/axios';
 import CallViaTlButton from '../calls/CallViaTlButton';
+import AskLocationButton from '../location/AskLocationButton';
 
 // 1. Define the Payload interface to fix the .booking_id errors
 interface CallPayload {
@@ -82,6 +83,14 @@ export const CommunicationDrawer: React.FC<DrawerProps>= ({
             <CallViaTlButton
               variant="full"
               payload={bookingId ? { call_type: 'booking', booking_id: bookingId } : { call_type: 'enquiry', enquiry_id: enquiryId }}
+            />
+          )}
+
+          {/* No-login link: the customer checks their address and sets the map pin */}
+          {(bookingId || enquiryId) && (
+            <AskLocationButton
+              variant="full"
+              target={bookingId ? { context: 'booking', context_id: bookingId } : { context: 'enquiry', context_id: enquiryId! }}
             />
           )}
 

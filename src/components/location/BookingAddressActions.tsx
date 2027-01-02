@@ -13,6 +13,7 @@ import { customerApi } from "../../api/axios";
 import { titleCase } from "../../api/geo";
 import { PIN_LOCKED_NOTE, bookingPinEditable, pinLockedNote, changeBookingAddress, type BookingMap, type BookingMapAddress } from "../../api/phleboTracker";
 import LocationPickerDialog from "./LocationPickerDialog";
+import { customerLinkLine } from "../../api/locationLinks";
 import AddressDrawer from "../drawer/AddressDrawer";
 import ChangeAddressConfirm from "./ChangeAddressConfirm";
 
@@ -143,7 +144,9 @@ export default function BookingAddressActions({ bookingId, data, liveStage, onCh
           {addr ? (
             <>
               <div className="break-words font-medium text-gray-900">{[addr.line1, addr.line2].filter(Boolean).join(", ")}</div>
+              {(addr as any).landmark && <div className="break-words text-gray-600">Landmark: {(addr as any).landmark}</div>}
               {areaLine(addr) && <div className="break-words text-gray-600">{areaLine(addr)}</div>}
+              {customerLinkLine(addr) && <div className="mt-0.5 text-xs font-medium text-sky-700">{customerLinkLine(addr)}</div>}
             </>
           ) : (
             <div className="text-gray-500">{detail ? "No address on this booking" : "Loading address…"}</div>

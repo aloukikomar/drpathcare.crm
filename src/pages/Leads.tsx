@@ -27,6 +27,8 @@ import UserAvatar from "../components/UserAvatar";
 import RowActionsMenu, { type RowAction } from "../components/RowActionsMenu";
 import { callErrorText, connectCall, useCallViaTl, viaTlSuccessText } from "../api/calls";
 import { PhoneViaTlIcon } from "../components/calls/CallViaTlButton";
+import { AskLocationIcon } from "../components/location/AskLocationButton";
+import AskLocationPanel from "../components/location/AskLocationPanel";
 import StaffFilterControls from "../components/StaffFilterControls";
 import { useStaffFilter } from "../hooks/useStaffFilter";
 import { customerApi } from "../api/axios";
@@ -136,6 +138,7 @@ const LeadsPage: React.FC = () => {
   const [assignDlg, setAssignDlg] = useState<LeadRef | null>(null);
   const [statusDlg, setStatusDlg] = useState<{ lead: LeadRef; mode: LeadStatusMode } | null>(null);
   const [linkDlg, setLinkDlg] = useState<LeadRef | null>(null);
+  const [askLocFor, setAskLocFor] = useState<number | null>(null);
   const [convertDlg, setConvertDlg] = useState<{ id: number; lead: LeadDetail | null } | null>(null);
   const [calling, setCalling] = useState(false);
 
@@ -319,6 +322,7 @@ const LeadsPage: React.FC = () => {
   const ACTION_HOVER: Record<string, string> = {
     call: "hover:bg-green-50",
     call_tl: "hover:bg-green-50",
+    ask_loc: "hover:bg-sky-50",
     log: "hover:bg-blue-50",
     edit: "hover:bg-gray-100",
     convert: "hover:bg-emerald-50",
@@ -467,6 +471,8 @@ const LeadsPage: React.FC = () => {
             ? [{ key: "call_tl", label: `Call via TL${viaTl.name ? ` · ${viaTl.name}` : ""}`, icon: PhoneViaTlIcon, color: "text-green-600",
                 disabled: calling, disabledHint: "Calling…", onClick: () => placeCall(row, "tl") }]
             : []),
+          { key: "ask_loc", label: "Ask geolocation", icon: AskLocationIcon, color: "text-sky-600",
+            onClick: () => setAskLocFor(row.id) },
           { key: "log", label: open ? "Log activity" : "Add note", icon: MessageSquarePlus, color: "text-blue-600",
             onClick: () => setLogDlg({ lead: row, kind: open ? "call" : "note" }) },
           { key: "edit", label: "Edit", icon: Pencil, color: "text-gray-700", disabled: !open,
@@ -761,6 +767,10 @@ const LeadsPage: React.FC = () => {
           )}
         </main>
       </div>
+
+      {askLocFor != null && (
+        <AskLocationPanel target={{ context: "lead", context_id: askLocFor }} onClose={() => setAskLocFor(null)} />
+      )}
 
       {/* ------------------------- DETAIL DRAWER ------------------------- */}
       <LeadDetailDrawer

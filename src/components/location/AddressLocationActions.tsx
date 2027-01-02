@@ -8,6 +8,7 @@ import { AlertTriangle, Map as MapIcon, MapPin, MapPinOff, Trash2 } from "lucide
 import LocationPickerDialog from "./LocationPickerDialog";
 import BookingMapDrawer from "./BookingMapDrawer";
 import { PIN_LOCKED_NOTE } from "../../api/phleboTracker";
+import { customerLinkLine } from "../../api/locationLinks";
 
 interface Props {
   /** AddressSerializer object: id, line1, location / pincode, geo, geo_can_edit, … */
@@ -60,6 +61,8 @@ export default function AddressLocationActions({ address, bookingId, bookingRef,
 
   return (
     <div className={className} onClick={(e) => e.stopPropagation()}>
+      {address.landmark && <p className="mb-1 break-words text-sm text-gray-600">Landmark: {address.landmark}</p>}
+      {customerLinkLine(address) && <p className="mb-1.5 text-xs font-medium text-sky-700">{customerLinkLine(address)}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {hasGeoApi && pinChip(geo)}
         <button

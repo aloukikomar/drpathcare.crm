@@ -42,6 +42,8 @@ import { CreatedByMeChip, FollowUpChip, LeadStatusPill } from "./LeadBadges";
 import LeadActivityItem from "./LeadActivityItem";
 import { useCallViaTl } from "../../api/calls";
 import { PhoneViaTlIcon } from "../calls/CallViaTlButton";
+import { AskLocationIcon } from "../location/AskLocationButton";
+import AskLocationPanel from "../location/AskLocationPanel";
 
 export type LeadDrawerAction = "call" | "call_tl" | "log" | "edit" | "assign" | "convert" | "link" | "lost" | "reopen";
 
@@ -68,6 +70,7 @@ export default function LeadDetailDrawer({ leadId, refreshKey, onClose, onAction
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [askLoc, setAskLoc] = useState(false);
 
   useEffect(() => {
     if (leadId == null) {
@@ -144,6 +147,7 @@ export default function LeadDetailDrawer({ leadId, refreshKey, onClose, onAction
     if (isOpen) buttons.push({ key: "call", label: "Call", icon: PhoneOutgoing, tone: "text-green-600", onClick: act("call"), disabled: calling });
     if (isOpen && viaTl)
       buttons.push({ key: "call_tl", label: "Via TL", icon: PhoneViaTlIcon, tone: "text-green-600", onClick: act("call_tl"), disabled: calling, title: tlTitle });
+    buttons.push({ key: "ask_loc", label: "Ask location", icon: AskLocationIcon, tone: "text-sky-600", onClick: () => setAskLoc(true), title: "Ask geolocation: send the customer a link to check their address and set their location" });
     buttons.push({ key: "log", label: isOpen ? "Log activity" : "Add note", icon: MessageSquarePlus, tone: "text-blue-600", onClick: act("log") });
     if (perms.can_edit) buttons.push({ key: "edit", label: "Edit", icon: Pencil, tone: "text-gray-700", onClick: act("edit") });
     if (perms.can_assign) buttons.push({ key: "assign", label: "Assign", icon: UserCheck, tone: "text-violet-600", onClick: act("assign") });
@@ -408,6 +412,7 @@ export default function LeadDetailDrawer({ leadId, refreshKey, onClose, onAction
           )}
         </div>
       </aside>
+      {askLoc && shown && <AskLocationPanel target={{ context: "lead", context_id: shown.id }} onClose={() => setAskLoc(false)} />}
     </>
   );
 }

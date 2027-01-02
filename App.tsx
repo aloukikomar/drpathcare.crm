@@ -24,6 +24,7 @@ import Leads from "./src/pages/Leads";
 import PhleboTracker from "./src/pages/PhleboTracker";
 
 import ProtectedRoute from "./src/components/ProtectedRoute";
+import LocationLinkUpdates from "./src/components/location/LocationLinkUpdates";
 import { PERMISSIONS } from "./src/utils/permissions";
 
 /* ===================== ROLES ===================== */
@@ -170,6 +171,9 @@ const App: React.FC = () => {
             {/* FALLBACK */}
             <Route path="*" element={<NotFound />} />
           </Routes>
+
+          {/* Toast when a customer updates their address via an "Ask geolocation" link */}
+          <LocationLinkUpdates />
 
           <ToastContainer
             position="top-right"

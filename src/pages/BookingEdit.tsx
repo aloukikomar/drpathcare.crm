@@ -23,6 +23,7 @@ import FormDrawer from "../components/FormDrawer";
 import CommonDrawer from "../components/CommonDrawer";
 import BookingEditDrawer from "../components/BookingEditDrawer";
 import CallViaTlButton from "../components/calls/CallViaTlButton";
+import AskLocationButton from "../components/location/AskLocationButton";
 import ChangeAddressConfirm from "../components/location/ChangeAddressConfirm";
 import AddressLocationActions from "../components/location/AddressLocationActions";
 import { bookingPinEditable, changeBookingAddress, getBookingMap, phleboOnTheWay, type BookingMap } from "../api/phleboTracker";
@@ -477,6 +478,7 @@ const BookingEdit: React.FC = () => {
                                 <PhoneOutgoing className="w-5 h-5 text-gray-600 hover:text-primary" />
                             </button>
                             <CallViaTlButton payload={{ call_type: "booking", booking_id: originalBooking.id }} />
+                            <AskLocationButton target={{ context: "booking", context_id: originalBooking.id }} />
 
                             <button
                                 className="p-1 rounded-md hover:bg-gray-100 cursor-pointer" title="Edit"
